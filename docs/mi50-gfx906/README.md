@@ -1,0 +1,45 @@
+# NemoChonk on AMD gfx906 (Radeon Instinct MI50 32GB)
+
+Goal: build and validate the standalone Strata NemoChonk engine
+(`engine/src/nemochonk`) on gfx906, without regressing CUDA or RDNA.
+
+## Environment
+
+- Host: dual Xeon (AVX2, 48 threads, 128 GB RAM), Ubuntu 24.04.5, amdgpu in tree
+- GPU: Radeon Instinct MI50 32 GB HBM2 (Vega 20, GCN5/CDNA-era, wave64, no MFMA/WGMMA,
+  `v_dot4_i32_i8` available; HBM2 crit 94 C, junction crit 105 C)
+- Power: card is capped at 100 W (`power1_cap=100000000`, cap_max 178 W). We run inference with a
+  watchdog that aborts at junction >= 95 C or mem >= 89 C.
+- ROCm: community image `mixa3607/rocm-gfx906:7.14-complete` (HIP 7.14.60850, clang 23, hipBLAS present).
+  Build image `nc-build:rocm714gfx906` adds cmake 3.28 / ninja / g++ 13 (Dockerfile: work dir).
+- Source: `RubenTorney/Strata` branch `feat/nemochonk-nano-95b`, base commit `bdf2a70`
+  (Strata 0.1.84). Work branch: `feat/gfx906-nemochonk`.
+
+## How to build (inside the container)
+
+    ~/Strata-MI50/work/nc "cmake -S engine/src/nemochonk -B build-baseline -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DNEMOCHONK_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx906 \
+      -DCMAKE_PREFIX_PATH=/opt/rocm && cmake --build build-baseline -j$(nproc)"
+
+## M0 baseline (unmodified source, gfx906) - 2026-12-18
+
+Configures cleanly. Everything compiles except 4 identical errors in `nc_strata_kernels.cu`
+(`k_strata_bf16_fwht128`): `__ldg(const __nv_bfloat16*)` has no matching overload.
+ROCm 7.14 provides `__ldg` for arithmetic/vector types (`hip_ldg.h`, all plain `return *ptr`
+read-only-hint overloads) but none for bfloat16; upstream hipamd has none either. RDNA3 (gfx1100)
+builds of this tree do not hit this because ... (they do hit it; the branch was only validated on
+CUDA - the two HIP-side kernels using bf16 `__ldg` are new). No other gfx906 compile errors:
+the wave32 shims (`hip_compat/intrinsics.hpp`) and the compiled-out tensor-core bodies
+(`nc_tc_ok()==false` under `STRATA_USE_HIP`) carry the rest.
+
+Known gfx906-specific gaps to handle beyond compilation (from code review):
+1. `nc_device_has_bf16_tc()` / `sm_version = major*10+minor` map gfx906 (CC 9.0) to "sm_90"
+   (Hopper): wrong tuning decisions (`wy_min_t`, BF16-TC labels). Tensor-core selection itself is
+   already gated by `nc_tc_ok()` -> false on HIP.
+2. `dp4a` in `hip_compat/intrinsics.hpp` has no gfx90x branch: gfx906 falls back to the SWAR loop
+   even though it has native `v_dot4_i32_i8` (correct but slow).
+3. Kernel warps are `threadIdx.x>>5` with width-32 segmented shuffles through the shim -> correct on
+   wave64, but `__ballot_sync`-style full-wave assumptions need to stay unused (currently none).
+
+Milestones: M0 baseline (this) | M1 compile clean | M2 unit tests | M3 vs reference (a reference CUDA sm_86 machine
+CUDA build, greedy parity) | M4 Nano-95B Q4_K_M inference | M5 perf notes.
