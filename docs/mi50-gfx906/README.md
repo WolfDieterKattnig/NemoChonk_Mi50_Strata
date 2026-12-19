@@ -67,3 +67,41 @@ Two changes, each one commit, both inert for CUDA builds:
 82 PASS, 2 skips as documented upstream (MXFP4 grouped WMMA TC is CUDA-only; Peer-Direct is a
 two-GPU path). Zero failures; log: `unit-tests-gfx906.log`.
 
+
+## M4 (2026-12-19): real inference on gfx906 - NemoChonk Nano 95B Q4_K
+
+Model: `unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF` `UD-Q4_K_XL` (49.5+3.9 GB, two shards)
++ `mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf` (downloaded to `~/Strata-MI50/models`).
+
+Engine: `build-gfx906/strata-nemochonk` in the ROCm 7.14 community container.
+Server flags used (`validate/serve_hip.sh`): `--ctx 33024 --cpu-threads 16 --expert-profile off
+--promote 0 --reasoning none --port 8123`. Expert residency: 8,316/14,336 routed experts in
+32 GB HBM2 (58.0%), 18.74 GiB pinned host RAM (AVX2 cold experts).
+
+Validated:
+- HTTP `/health`, `/v1/chat/completions` work; quicksort/code/factual prompts answer correctly.
+- Greedy (temp 0) determinism: repeated requests byte-identical (`--promote 0` keeps the
+  expert-residency set static; with dynamic LRU on, residency changes between runs by design).
+- Long-context retrieval: 15,000-word haystack + question = 31,236 prompt tokens (94% of the
+  33,024 window), needle at ~63% depth -> `"The secret vault code is 8421, and the glass whale
+  sings at midnight."` (exact, `out/hip.json`).
+- Parity taps dumped: `validate/taps-hip/` (embed, block_00..05/39 streams, final_norm,
+  last_logits, logits_top32.txt) for the CUDA sm_86 reference comparison (M3).
+
+Baseline bench (`--bench --pp 512,2048 --tg 128 --repeats 2`, same flags, promote 0):
+pp 128-168 tok/s; tg 41.7-44.9 tok/s at 58.0% VRAM expert hit. Card at the 100 W cap
+(power1_cap), junction peaked ~59 C under load, 43 C idle at end. No throttling, no ECC/VM
+errors in dmesg during all runs.
+
+Thermal guard: `work/tempwatch LOG PID...` samples the MI50 hwmon (PCI 07:00.0, junction/
+mem/power, resolves the hwmon index at start) every 5 s and SIGTERMs the watched pid at
+junction >= 95 C or mem >= 89 C (card crit: junction 105 C, HBM 94 C). Run BEFORE each GPU job.
+
+## M3 (planned): CUDA sm_86 reference on a second machine
+
+The same source built natively with CUDA 13.1 (`build-cuda-ref`, sm_86, host toolchain only -
+no NVIDIA-side software changes). The reference machine is briefly idle for the window (~25 min):
+    validate/taps_cuda.sh            # same flags as taps_hip.sh -> validate/taps-cuda
+    validate/serve_cuda.sh & ; validate/eval_http.py http://127.0.0.1:8123 cuda
+    build-cuda-ref/nc_unit_test      # sanity: reference build tests pass on sm_86
+    diff taps (embed/blocks/final_norm/last_logits/logits_top32) + hip.json vs cuda.json
