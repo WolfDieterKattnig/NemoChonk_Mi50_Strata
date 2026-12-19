@@ -164,7 +164,7 @@ async function tick(){
  if(cur!=1)return;
  try{const s=await (await fetch('/api/stats')).json();const y=s.sys,e=s.engine;
   const warn=y.junction_c!=null&&y.junction_c>=85;
-  document.getElementById('eng').textContent=e?`engine up \u00b7 ${e.requests_served} requests \u00b7 ctx ${e.max_ctx}`:'engine offline (reloading?)';
+  document.getElementById('eng').textContent=e?`engine up \u00b7 ${e.requests_served} requests \u00b7 ctx ${e.max_ctx}`:'engine offline - or BUSY (photo prefill can take ~1 min)';
   if(e&&[...sel.options].some(o=>+o.value==e.max_ctx))sel.value=e.max_ctx;
   document.getElementById('rstatus').textContent='';
   document.getElementById('dash').innerHTML =
