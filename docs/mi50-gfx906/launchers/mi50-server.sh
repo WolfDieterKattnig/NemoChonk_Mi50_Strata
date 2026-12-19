@@ -10,10 +10,20 @@
 #   remove the three mtp flags for strict base decoding (no speculation)
 REPO=$HOME/Strata-MI50/work/nemochonk
 MODEL=$HOME/Strata-MI50/models
+# Context window: CTX=65536 ~/Strata-MI50/mi50-server.sh   (model metadata allows 1M;
+# the ceiling is VRAM - every 32K of ctx costs KV and pushes ~800 experts to host RAM.
+# Tested-safe values (see docs/mi50-gfx906 README M5.5): 33024 (default), 65536, 131072.
+CTX=${CTX:-262144}
+# Vision (mmproj): on by default when the file exists; NC_VISION=0 to disable.
+MM=""
+if [ "${NC_VISION:-1}" = "1" ] && [ -f "$MODEL/mmproj-F16.gguf" ]; then
+  MM="--mmproj /models/mmproj-F16.gguf"
+fi
 if curl -s -m 3 http://127.0.0.1:8123/health >/dev/null 2>&1; then
   echo "already running: http://127.0.0.1:8123  (stop: ~/Strata-MI50/mi50-stop.sh)"; exit 0
 fi
-CID=$(sudo -S < ~/.sudo_pw docker run -d --rm \
+sudo -S < ~/.sudo_pw docker rm -f nc-mi50 >/dev/null 2>&1
+CID=$(sudo -S < ~/.sudo_pw docker run -d --name nc-mi50 \
   --device /dev/kfd --device /dev/dri \
   --security-opt seccomp=unconfined \
   --ulimit memlock=-1 --shm-size=8g \
@@ -21,12 +31,13 @@ CID=$(sudo -S < ~/.sudo_pw docker run -d --rm \
   -v $MODEL:/models:ro \
   -p 127.0.0.1:8123:8123 \
   -e HSA_USERPTR_FOR_PAGED_MEM=0 \
+  -e CTX="$CTX" -e MM="$MM" \
   -e NC_FLAGS="--overlap 0 --promote 0 --mtp-dir /models/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mtp-depth 2 --mtp-adaptive 0" \
   nc-build:rocm714gfx906 \
   bash -c 'cd /work/nemochonk && exec ./build-gfx906/strata-nemochonk \
     --model /models/UD-Q4_K_XL \
-    --ctx 33024 --cpu-threads 32 --expert-profile off --reasoning none \
-    $NC_FLAGS \
+    --ctx $CTX --cpu-threads 32 --expert-profile off --reasoning none \
+    $NC_FLAGS $MM \
     --port 8123 --host 0.0.0.0 --served-model-name nemochonk-nano-95b')
 echo "$CID" > ~/Strata-MI50/.server_cid
 echo "starting container $CID"

@@ -14,6 +14,9 @@ Status on one MI50 32 GB + dual Xeon + 128 GB RAM:
 - full model: Nano-95B `UD-Q4_K_XL` (49.5+3.9 GB), 8.3k/14.8k routed experts resident in
   HBM2, rest in pinned host RAM (AVX2 cold experts)
 - measured decode **~55-61 tok/s** (MTP drafter d=2), prefill ~130-220 tok/s, card capped
+- vision (mmproj-F16) validated on gfx906 (unit gate + end-to-end); default context is
+  **262,144 tokens** (an 81K-token retrieval test passes; decode speed unchanged)
+- measured decode **~55-61 tok/s** (MTP drafter d=2), prefill ~130-220 tok/s, card capped
   at 100 W, junction ≤ 60 °C under load
 
 Consider this a first try: everything is documented and gated by tests, but it is one

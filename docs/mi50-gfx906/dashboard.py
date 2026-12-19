@@ -22,6 +22,8 @@ def parse_args():
 
 ARGS = parse_args()
 
+CTX_CHOICES = (33024, 65536, 131072, 262144)  # tested ladder; engine accepts any <= model max (1M metadata)
+
 def rd(p):
     try: return open(p).read().strip()
     except Exception: return ""
@@ -134,13 +136,21 @@ HTML = """<!doctype html>
 <header><h1>NemoChonk Nano-95B &middot; MI50</h1>
  <div class=tab id=t1 onclick="tab(1)">Dashboard</div>
  <div class=tab id=t2 onclick="tab(2)">Chat</div>
- <span id=eng style="color:#8aa"></span></header>
+ <span id=eng style="color:#8aa"></span>
+ <span style="margin-left:auto"></span>
+ <label style="color:#8aa">context</label>
+ <select id=ctxsel style="background:#161c23;color:#dde3ea;border:1px solid #2a3542;border-radius:6px;padding:6px"></select>
+ <button onclick="applyCtx()" style="padding:6px 12px">apply</button>
+ <span id=rstatus style="color:#e6b455"></span></header>
 <main><div id=dash class=grid></div>
  <div id=tbl style="margin-top:14px"></div>
  <div id=chat style="display:none">
   <div id=msgs></div>
-  <div id=in><textarea id=q placeholder="Ask NemoChonk... (Ctrl+Enter sends)"></textarea>
+  <div id=in><input type=file id=img accept="image/*" style="display:none">
+  <button onclick="document.getElementById('img').click()" title="attach image (must be the first message)" style="background:#274b66">&#128206;</button>
+  <textarea id=q placeholder="Ask NemoChonk... (Ctrl+Enter sends). Clip = image, attach it with the FIRST message."></textarea>
   <button id=send onclick="send()">Send</button></div>
+  <div id=imgs style="font-size:11px;color:#8aa"></div>
  </div></main>
 <script>
 let cur=1; function tab(n){cur=n;document.getElementById('t1').className='tab'+(n==1?' on':'');
@@ -154,7 +164,9 @@ async function tick(){
  if(cur!=1)return;
  try{const s=await (await fetch('/api/stats')).json();const y=s.sys,e=s.engine;
   const warn=y.junction_c!=null&&y.junction_c>=85;
-  document.getElementById('eng').textContent=e?`engine up &middot; ${e.requests_served} requests &middot; ctx ${e.max_ctx}`:'engine offline';
+  document.getElementById('eng').textContent=e?`engine up &middot; ${e.requests_served} requests &middot; ctx ${e.max_ctx}`:'engine offline (reloading?)';
+  if(e&&[...sel.options].some(o=>+o.value==e.max_ctx))sel.value=e.max_ctx;
+  document.getElementById('rstatus').textContent='';
   document.getElementById('dash').innerHTML =
     card('GPU busy',(y.busy??'-')+'%',y.busy)+
     card('VRAM',(y.vram_used/2**30).toFixed(1)+'/'+(y.vram_total/2**30).toFixed(1)+' GiB',100*y.vram_used/y.vram_total)+
@@ -169,13 +181,28 @@ async function tick(){
    s.requests.slice().reverse().map(r=>`<tr><td>${r.n}</td><td>${r.mode}</td><td>${r.pp_n}</td><td>${r.pp_s}</td><td>${r.tg_n}</td><td>${r.tg_s}</td><td>${r.hit}%</td><td>${r.mtp}%</td></tr>`).join('')+'</table>';
  }catch(err){document.getElementById('eng').textContent='dashboard error: '+err}}
 setInterval(tick,2000);tick();
+const CTXS=[33024,65536,131072,262144];
+const sel=document.getElementById('ctxsel');
+CTXS.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=(c/1024)+'K';sel.appendChild(o)});
+function applyCtx(){if(!confirm('Restart the engine with context '+sel.value+' tokens?\\nCurrent chats are interrupted (~2-3 min reload).'))return;
+ fetch('/api/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ctx:+sel.value})});
+ document.getElementById('rstatus').textContent='restarting...';}
+let IMG=null;
+document.getElementById('img').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;
+ if(M.length){alert('Attach images only as the FIRST message of a conversation (engine prefix cache). Reload the page to start a new one.');e.target.value='';return}
+ const r=new FileReader();r.onload=()=>{IMG=r.result;document.getElementById('imgs').textContent='image attached: '+f.name};r.readAsDataURL(f);});
 const M=[];
 function bubble(r){const d=document.createElement('div');d.className='msg '+r.role;
  d.textContent=r.content;if(r.meta){const m=document.createElement('div');m.className='meta';m.textContent=r.meta;d.appendChild(m)}
  document.getElementById('msgs').appendChild(d);document.getElementById('msgs').scrollTop=1e9;}
 async function send(){const q=document.getElementById('q').value.trim();if(!q)return;
  document.getElementById('q').value='';document.getElementById('send').disabled=true;
- M.push({role:'user',content:q});bubble({role:'u',content:q});
+ let content=q;
+ if(IMG){content=[{type:'text',text:q},{type:'image_url',image_url:{url:IMG}}];
+  bubble({role:'u',content:q+'\n[image attached]'});IMG=null;document.getElementById('imgs').textContent='';
+  document.getElementById('img').value='';}
+ else bubble({role:'u',content:q});
+ M.push({role:'user',content});
  try{const r=await (await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({messages:M,temperature:0,max_tokens:512})})).json();
   const t=r.choices[0].message.content;M.push({role:'assistant',content:t});
@@ -203,6 +230,18 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             self._send(404, json.dumps({"error": "not found"}))
     def do_POST(self):
+        if self.path == "/api/restart":
+            n = int(self.headers.get("Content-Length", 0))
+            try:
+                ctx = int(json.loads(self.rfile.read(n)).get("ctx", 0))
+            except Exception:
+                return self._send(400, json.dumps({"error": "bad json"}))
+            if ctx not in CTX_CHOICES:
+                return self._send(400, json.dumps({"error": "ctx not in allowed set"}))
+            home = os.path.expanduser("~/Strata-MI50")
+            subprocess.Popen(["bash", "-lc",
+                f"{home}/mi50-stop.sh >/dev/null 2>&1; CTX={ctx} {home}/mi50-server.sh >/dev/null 2>&1"])
+            return self._send(200, json.dumps({"ok": True, "ctx": ctx}))
         if self.path != "/api/chat":
             return self._send(404, json.dumps({"error": "not found"}))
         n = int(self.headers.get("Content-Length", 0))

@@ -44,6 +44,9 @@ Container GPU access: `--device /dev/kfd --device /dev/dri --security-opt seccom
     hf download unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF \
         mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --local-dir ~/models-nc
 
+    # optional - vision projector (Pixtral-style, 3.3 GB):
+    hf download unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF mmproj-F16.gguf --local-dir ~/models-nc
+
 Any gfx906-compatible quant works; smaller ones (Q3/IQ3) leave more HBM2 for experts.
 Weights remain under their own (Mistral preview) license terms.
 
@@ -68,13 +71,19 @@ Always run the test binary on the card after building:
 Server (OpenAI-compatible, default port 8123):
 
     ./build-gfx906/strata-nemochonk --model ~/models-nc/UD-Q4_K_XL \
-      --ctx 33024 --cpu-threads 32 --expert-profile off --reasoning none \
+      --ctx 262144 --cpu-threads 32 --expert-profile off --reasoning none \
       --overlap 0 --promote 0 \
       --mtp-dir ~/models-nc/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf \
       --mtp-depth 2 --mtp-adaptive 0 --port 8123 --host 0.0.0.0 \
       --served-model-name nemochonk-nano-95b
 
-Flag notes (full matrix in README.md, section M5.3):
+Flag notes (full matrix in README.md, sections M5.3 and M5.5):
+
+- `--ctx 262144` - tested ladder 33024/65536/131072/262144, all come up on 32 GB;
+  262144 is the recommended default (expert residency 58% -> 50%, decode unchanged).
+  Launchers take `CTX=<n>` env; the web dashboard has a context selector.
+- `--mmproj <file>` - vision; images via OpenAI `image_url` data URIs, and only as the
+  first message of a conversation (engine prefix-cache design).
 
 - `--overlap 0` — REQUIRED with MTP for reproducible greedy output on HIP
   (the overlap pool's expert batching is timing-dependent on wave64; see README M5.3).

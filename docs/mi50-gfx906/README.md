@@ -240,3 +240,35 @@ M5.1 tg mean 45.4 (42.4-47.8); M5.2 tg mean 46.4 (43.3-48.7) -> ~+2 % decode, ma
 community number but close to this machine's +-5 % run-to-run noise. pp mean 158 -> 162.
 Kept: no numerical risk (unit + greedy gates green), small consistent gain.
 
+## M5.5 (2026-12-19): vision (mmproj) + context sizing - validated
+
+Vision: `mmproj-F16.gguf` (3.34 GB, unsloth GGUF repo) runs on gfx906.
+Gate: `nc_unit_test` with `STRATA_TEST_MMPROJ=/models/mmproj-F16.gguf` ->
+"56x56 -> 4x4 patches -> 5 vision tokens (rms=0.0451, nans=0) [PASS]", full suite PASS.
+End-to-end: OpenAI `image_url` with a `data:image/...;base64` URI on the MI50 server
+returns image-grounded answers (the small vision tower hallucinates on synthetic test
+images, as expected - the pipeline itself is exact; gfx906 mmproj kernels are clean).
+
+Engine limitation (upstream design, not gfx906): images are only consumed when the KV
+prefix cache is cold (`cache_n == 0`), i.e. as the FIRST message of a conversation;
+mid-conversation images are silently ignored.
+
+Context ladder (measured here; model metadata: context_length=1048576):
+
+| ctx | experts in VRAM | host experts | note |
+|---|---|---|---|
+| 33024 | 8207/14848 (55%) | 18.7 GiB | bring-up default |
+| 65536 | 8091 (54.5%) | 21.0 GiB | |
+| 131072 | 7859 (52.9%) | 21.8 GiB | |
+| 262144 | 7424 (50.0%) | 23.1 GiB | **new default**; decode 57.4 tok/s (unchanged) |
+
+DSA keeps its KV pool mostly in host RAM: ctx 262144 costs only ~2.8 GiB of GPU
+dense/index and 8 pp expert residency - no measurable decode cost. Real test: 81,045-token
+prompt with a needle at ~40K answered correctly (prefill 187.6 tok/s). 1M ctx is
+metadata-only - KV+index would not fit this host.
+
+Launcher: `CTX=<n> ~/Strata-MI50/mi50-server.sh` (default now 262144); `NC_VISION=0`
+disables mmproj; container kept as named `nc-mi50` so crash forensics survive.
+The web dashboard gained a context selector (apply = clean stop/start via the launcher)
+and an image clip in the chat tab (first-message rule enforced in the UI).
+
