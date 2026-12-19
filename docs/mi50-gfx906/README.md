@@ -173,3 +173,20 @@ Gates (all re-run after the change):
   tg 42.4-47.8 tok/s vs baseline 41.7-44.9 (~+6%); pp unchanged (prefill does not use dp4a).
 
 ## M5.2 (2026-12-19): gfx906 codegen flags recipe
+
+`build-gfx906.sh` (this directory) is the canonical build recipe, adding the two -mllvm codegen
+flags the community MI50 report measured (+2.2 % decode on Strata main):
+`-mllvm -amdgpu-early-inline-all=true -mllvm -amdgpu-function-calls=false`.
+Verified with `hipcc -v` that the flags reach the gfx906 device pipeline only (host commands
+unaffected; the "unused argument" warnings in the build log are the driver's host pass).
+
+Correctness re-gated after the rebuild:
+- `nc_unit_test`: 82/82 PASS - notably the Q5_0 ggml parity test (0 off-by-1) still passes, so
+  the M2 value-barrier survives early-inlining exactly as designed (it is an IR value barrier).
+- greedy eval vs the M4 record: all four outputs byte-identical incl. the 31,236-token needle.
+
+Performance (interleaved, 8 bench runs of the M5.2 build vs 4 of M5.1, tg 128, promote 0):
+M5.1 tg mean 45.4 (42.4-47.8); M5.2 tg mean 46.4 (43.3-48.7) -> ~+2 % decode, matching the
+community number but close to this machine's +-5 % run-to-run noise. pp mean 158 -> 162.
+Kept: no numerical risk (unit + greedy gates green), small consistent gain.
+
