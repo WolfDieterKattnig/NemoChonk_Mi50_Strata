@@ -199,7 +199,7 @@ async function send(){const q=document.getElementById('q').value.trim();if(!q)re
  document.getElementById('q').value='';document.getElementById('send').disabled=true;
  let content=q;
  if(IMG){content=[{type:'text',text:q},{type:'image_url',image_url:{url:IMG}}];
-  bubble({role:'u',content:q+'\n[image attached]'});IMG=null;document.getElementById('imgs').textContent='';
+  bubble({role:'u',content:q+'\\n[image attached]'});IMG=null;document.getElementById('imgs').textContent='';
   document.getElementById('img').value='';}
  else bubble({role:'u',content:q});
  M.push({role:'user',content});
@@ -220,6 +220,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(b)
     def do_GET(self):
