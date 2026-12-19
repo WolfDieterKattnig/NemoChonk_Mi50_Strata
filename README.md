@@ -43,8 +43,9 @@ Start with **[DEPLOYMENT.md](docs/mi50-gfx906/DEPLOYMENT.md)**.
   (`mixa3607/rocm-gfx906`) and the community gfx906/MI50 build reports in the upstream
   Strata docs (`docs/OLDER_GPUS.md`), which pointed at the right compiler flags.
 
-What this fork adds: two gfx906 engine fixes (bf16 `__ldg` shim, a HIP float-contraction
-correctness fix), a native `v_dot4` dp4a path, the build recipe, test/parity evidence,
+What this fork adds: three engine fixes (gfx906 bf16 `__ldg` shim, a HIP
+float-contraction correctness fix, and an HTTP-server bug that silently dropped every
+chat image - see docs/mi50-gfx906 README M5.6), a native `v_dot4` dp4a path, the build recipe, test/parity evidence,
 thermal guard, launchers, terminal monitor and a web dashboard (metrics + chat).
 Everything below is the upstream Strata README.
 

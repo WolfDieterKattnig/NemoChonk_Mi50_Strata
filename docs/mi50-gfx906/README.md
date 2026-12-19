@@ -245,13 +245,12 @@ Kept: no numerical risk (unit + greedy gates green), small consistent gain.
 Vision: `mmproj-F16.gguf` (3.34 GB, unsloth GGUF repo) runs on gfx906.
 Gate: `nc_unit_test` with `STRATA_TEST_MMPROJ=/models/mmproj-F16.gguf` ->
 "56x56 -> 4x4 patches -> 5 vision tokens (rms=0.0451, nans=0) [PASS]", full suite PASS.
-End-to-end: OpenAI `image_url` with a `data:image/...;base64` URI on the MI50 server
-returns image-grounded answers (the small vision tower hallucinates on synthetic test
-images, as expected - the pipeline itself is exact; gfx906 mmproj kernels are clean).
+NOTE: the HTTP `image_url` answers in this section looked image-related but were model
+confabulations - the HTTP path silently dropped every image until M5.6 fixed it. The
+engine's own `--chat --image` path did work all along.
 
-Engine limitation (upstream design, not gfx906): images are only consumed when the KV
-prefix cache is cold (`cache_n == 0`), i.e. as the FIRST message of a conversation;
-mid-conversation images are silently ignored.
+(The "first message only" behavior first noticed here was not a design choice but a
+bug - see M5.6.)
 
 Context ladder (measured here; model metadata: context_length=1048576):
 

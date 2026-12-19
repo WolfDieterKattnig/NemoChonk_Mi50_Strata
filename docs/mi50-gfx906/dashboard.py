@@ -147,8 +147,8 @@ HTML = """<!doctype html>
  <div id=chat style="display:none">
   <div id=msgs></div>
   <div id=in><input type=file id=img accept="image/*" style="display:none">
-  <button onclick="document.getElementById('img').click()" title="attach image (must be the first message)" style="background:#274b66">&#128206;</button>
-  <textarea id=q placeholder="Ask NemoChonk... (Ctrl+Enter sends). Clip = image, attach it with the FIRST message."></textarea>
+  <button onclick="document.getElementById('img').click()" title="attach image" style="background:#274b66">&#128206;</button>
+  <textarea id=q placeholder="Ask NemoChonk... (Ctrl+Enter sends). Clip = attach an image."></textarea>
   <button id=send onclick="send()">Send</button></div>
   <div id=imgs style="font-size:11px;color:#8aa"></div>
  </div></main>
@@ -189,7 +189,6 @@ function applyCtx(){if(!confirm('Restart the engine with context '+sel.value+' t
  document.getElementById('rstatus').textContent='restarting...';}
 let IMG=null;
 document.getElementById('img').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;
- if(M.length){alert('Attach images only as the FIRST message of a conversation (engine prefix cache). Reload the page to start a new one.');e.target.value='';return}
  const r=new FileReader();r.onload=()=>{IMG=r.result;document.getElementById('imgs').textContent='image attached: '+f.name};r.readAsDataURL(f);});
 const M=[];
 function bubble(r){const d=document.createElement('div');d.className='msg '+r.role;

@@ -82,8 +82,10 @@ Flag notes (full matrix in README.md, sections M5.3 and M5.5):
 - `--ctx 262144` - tested ladder 33024/65536/131072/262144, all come up on 32 GB;
   262144 is the recommended default (expert residency 58% -> 50%, decode unchanged).
   Launchers take `CTX=<n>` env; the web dashboard has a context selector.
-- `--mmproj <file>` - vision; images via OpenAI `image_url` data URIs, and only as the
-  first message of a conversation (engine prefix-cache design).
+- `--mmproj <file>` - vision; images via OpenAI `image_url` data URIs, on any turn
+  (image requests force a cold KV prefix - see README M5.6 for the upstream bug this
+  fork fixes). In Open WebUI enable the model's Vision capability, or it sends images
+  as file attachments instead.
 
 - `--overlap 0` — REQUIRED with MTP for reproducible greedy output on HIP
   (the overlap pool's expert batching is timing-dependent on wave64; see README M5.3).
