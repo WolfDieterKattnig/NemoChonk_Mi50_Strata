@@ -164,7 +164,7 @@ async function tick(){
  if(cur!=1)return;
  try{const s=await (await fetch('/api/stats')).json();const y=s.sys,e=s.engine;
   const warn=y.junction_c!=null&&y.junction_c>=85;
-  document.getElementById('eng').textContent=e?`engine up &middot; ${e.requests_served} requests &middot; ctx ${e.max_ctx}`:'engine offline (reloading?)';
+  document.getElementById('eng').textContent=e?`engine up \u00b7 ${e.requests_served} requests \u00b7 ctx ${e.max_ctx}`:'engine offline (reloading?)';
   if(e&&[...sel.options].some(o=>+o.value==e.max_ctx))sel.value=e.max_ctx;
   document.getElementById('rstatus').textContent='';
   document.getElementById('dash').innerHTML =
@@ -207,7 +207,7 @@ async function send(){const q=document.getElementById('q').value.trim();if(!q)re
    body:JSON.stringify({messages:M,temperature:0,max_tokens:512})})).json();
   const t=r.choices[0].message.content;M.push({role:'assistant',content:t});
   const u=r.usage||{};const tg=r.timings;
-  bubble({role:'a',content:t,meta:`${u.completion_tokens??'?'} tok${tg?' @ '+tg.predicted_per_second.toFixed(1)+' tok/s':''} &middot; prompt ${u.prompt_tokens??'?'}`});
+  bubble({role:'a',content:t,meta:`${u.completion_tokens??'?'} tok${tg?' @ '+tg.predicted_per_second.toFixed(1)+' tok/s':''} \u00b7 prompt ${u.prompt_tokens??'?'}`});
  }catch(e){bubble({role:'a',content:'error: '+e})}
  document.getElementById('send').disabled=false;}
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey))send()});
