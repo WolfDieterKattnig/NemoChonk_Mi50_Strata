@@ -71,7 +71,7 @@ Always run the test binary on the card after building:
 Server (OpenAI-compatible, default port 8123):
 
     ./build-gfx906/strata-nemochonk --model ~/models-nc/UD-Q4_K_XL \
-      --ctx 262144 --cpu-threads 32 --expert-profile off --reasoning none \
+      --ctx 262144 --cpu-threads 32 --vram-reserve-gb 2 --image-max-edge 768 --expert-profile off --reasoning none \
       --overlap 0 --promote 0 \
       --mtp-dir ~/models-nc/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf \
       --mtp-depth 2 --mtp-adaptive 0 --port 8123 --host 0.0.0.0 \
@@ -86,6 +86,11 @@ Flag notes (full matrix in README.md, sections M5.3 and M5.5):
   (image requests force a cold KV prefix - see README M5.6 for the upstream bug this
   fork fixes). In Open WebUI enable the model's Vision capability, or it sends images
   as file attachments instead.
+- `--vram-reserve-gb 2` - REQUIRED with vision at large ctx: the expert packer's default
+  headroom (0.375 GiB) cannot hold vision activations -> "not enough free GPU memory to
+  encode the image".
+- `--image-max-edge 768` - practical vision latency on gfx906 (no TC for the vision
+  tower): ~600 vision tokens / ~1 min per photo instead of ~1900 / ~3 min.
 
 - `--overlap 0` — REQUIRED with MTP for reproducible greedy output on HIP
   (the overlap pool's expert batching is timing-dependent on wave64; see README M5.3).

@@ -14,6 +14,14 @@ MODEL=$HOME/Strata-MI50/models
 # the ceiling is VRAM - every 32K of ctx costs KV and pushes ~800 experts to host RAM.
 # Tested-safe values (see docs/mi50-gfx906 README M5.5): 33024 (default), 65536, 131072.
 CTX=${CTX:-262144}
+# VRAM headroom per GPU for vision encoding activations (mmproj scratch). The engine
+# default (0.375 GiB) is too small for phone-resolution photos -> "not enough free GPU
+# memory to encode the image". 2 GiB covers ~1024x1365; raises to 3 for bigger.
+RESERVE=${NC_RESERVE:-2.0}
+# Photo longest-edge cap for vision: gfx906 has no tensor-core path for the vision
+# tower, so full-res (1540px = ~1861 vision tokens = ~3 min) is impractical. 768 keeps
+# good OCR/scene quality at ~1 min. NC_IMG_EDGE=0 restores the GGUF default.
+EDGE=${NC_IMG_EDGE:-768}
 # Vision (mmproj): on by default when the file exists; NC_VISION=0 to disable.
 MM=""
 if [ "${NC_VISION:-1}" = "1" ] && [ -f "$MODEL/mmproj-F16.gguf" ]; then
@@ -31,13 +39,13 @@ CID=$(sudo -S < ~/.sudo_pw docker run -d --name nc-mi50 \
   -v $MODEL:/models:ro \
   -p 127.0.0.1:8123:8123 \
   -e HSA_USERPTR_FOR_PAGED_MEM=0 \
-  -e CTX="$CTX" -e MM="$MM" \
+  -e CTX="$CTX" -e MM="$MM" -e RESERVE="$RESERVE" -e EDGE="$EDGE" \
   -e NC_FLAGS="--overlap 0 --promote 0 --mtp-dir /models/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mtp-depth 2 --mtp-adaptive 0" \
   nc-build:rocm714gfx906 \
   bash -c 'cd /work/nemochonk && exec ./build-gfx906/strata-nemochonk \
     --model /models/UD-Q4_K_XL \
     --ctx $CTX --cpu-threads 32 --expert-profile off --reasoning none \
-    $NC_FLAGS $MM \
+    $NC_FLAGS $MM --vram-reserve-gb $RESERVE --image-max-edge $EDGE \
     --port 8123 --host 0.0.0.0 --served-model-name nemochonk-nano-95b')
 echo "$CID" > ~/Strata-MI50/.server_cid
 echo "starting container $CID"

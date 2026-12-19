@@ -271,3 +271,26 @@ disables mmproj; container kept as named `nc-mi50` so crash forensics survive.
 The web dashboard gained a context selector (apply = clean stop/start via the launcher)
 and an image clip in the chat tab (first-message rule enforced in the UI).
 
+## M5.7 (2026-12-19): vision VRAM headroom + a --image-max-edge knob (big photos)
+
+Problem: with ctx 262144 the expert packer leaves only the default headroom
+(`--vram-reserve-gb` = 0.375 GiB); encoding a full-resolution phone photo then fails
+with "not enough free GPU memory to encode the image", and on some paths kills the
+engine. Additionally the gfx906 build has no tensor-core path for the vision tower,
+so a GGUF-default 1540px photo = 1861 vision tokens = ~3 min per image (server is
+single-threaded: it LOOKS like a restart to clients).
+
+Changes in this fork:
+- launcher now passes `--vram-reserve-gb 2` (env `NC_RESERVE`) - experts 7424 -> 6902,
+  the reserve covers mmproj activations; the OOM error path is gone
+- new engine flag `--image-max-edge N` (env `NC_IMG_EDGE`, launcher default 768): caps
+  the vision preprocessor's longest edge. 1024x1365 photo: 1861 -> 615 vision tokens,
+  ~3 min -> 59 s, same grounded answer. `0` restores the GGUF-declared size.
+  (engine-side: NcMmprojEncoder::set_max_edge + NcEngine::set_image_max_edge + opts
+  field applied at mmproj load)
+
+Verified on MI50: full unit suite PASS; large-photo HTTP request answered correctly in
+59 s; mid-conversation test image still exact. Clients: expect ~1 min latency per
+photo on gfx906 with the 768 default; raise NC_IMG_EDGE for detail-critical photos
+(and NC_RESERVE with it).
+
