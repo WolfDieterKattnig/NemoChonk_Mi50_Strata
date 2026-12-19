@@ -41,5 +41,29 @@ Known gfx906-specific gaps to handle beyond compilation (from code review):
 3. Kernel warps are `threadIdx.x>>5` with width-32 segmented shuffles through the shim -> correct on
    wave64, but `__ballot_sync`-style full-wave assumptions need to stay unused (currently none).
 
-Milestones: M0 baseline (this) | M1 compile clean | M2 unit tests | M3 vs reference (a reference CUDA sm_86 machine
-CUDA build, greedy parity) | M4 Nano-95B Q4_K_M inference | M5 perf notes.
+Milestones: M0 baseline (this) [x] | M1 compile clean [x] | M2 unit tests [x] | M3 vs reference
+(reference CUDA sm_86 build, greedy parity) | M4 Nano-95B Q4_K_M inference | M5 perf notes.
+
+## M1+M2 (2026-12-19): compile clean and 82/82 unit tests on gfx906
+
+Two changes, each one commit, both inert for CUDA builds:
+
+1. `hip_compat/cuda_bf16.h`: `__ldg` overload for bf16 pointers (wrapper-type parameter,
+   `__host__ __device__` ctor). Fixes the only 4 baseline errors; emitted code is the same plain
+   const load HIP uses for every other `__ldg` overload.
+2. Nemochonk FP-contract fix (`nc_kernels.cuh` macros + two kernels):
+   The DSA KV Q5_0 ggml-parity test failed 461/327680 codes, every mismatch exactly the FFMA value
+   (debug: `got == (int)fmaf(x, id, 16.5f)` everywhere; ISA: `v_fmac_f32 v15(=16.5), id, xf`).
+   Root cause: HIP-clang lowers `__fmul_rn`/`__fadd_rn` to plain mul/add (via libdevice bodies that
+   carry their own fast-math flags) and `-ffp-contract=fast` re-fuses them; nvcc never contracts
+   across the CUDA intrinsics and ggml two-rounds Q5_0 deliberately.
+   `#pragma clang fp contract(off)` at the kernel body start is NOT enough (fusion follows the
+   inlined callee flags). What works: pin the product through an empty `v_mov_b32` inline-asm
+   (`NC_PIN_F32`) so the add cannot fold across it; verified in the gfx906 ISA: separate
+   `v_mul_f32` + `v_add_f32`, and the whole test now reads "327680 codes, 0 off by 1, 0 bad,
+   0 bad scales". The pragma stays as a second belt for ordinary expressions in the same bodies.
+
+`nc_unit_test` on gfx906 (ROCm 7.14 community image, MI50 @ 100 W cap, peak junction 45 C):
+82 PASS, 2 skips as documented upstream (MXFP4 grouped WMMA TC is CUDA-only; Peer-Direct is a
+two-GPU path). Zero failures; log: `unit-tests-gfx906.log`.
+
