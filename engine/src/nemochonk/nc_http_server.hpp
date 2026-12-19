@@ -987,7 +987,18 @@ inline int run_openai_http_server(NcEngine& eng,
         std::string comp_id = "chatcmpl-nc-" + std::to_string(created_ts) + "-" + std::to_string(req_counter);
 
         std::string err;
-        const int cache_n = eng.reuse_prefix(prompt_ids.data(), (int)prompt_ids.size(), err);
+        int cache_n = eng.reuse_prefix(prompt_ids.data(), (int)prompt_ids.size(), err);
+        // Vision splice (image handling below requires cache_n == 0): mirror the --serve line
+        // protocol, which resets state AND forces reused=0 when a reused prefix would run
+        // past the first image. reuse_prefix() can restore from the checkpoint ring even
+        // after reset_state(), so the explicit cache_n=0 override is required.
+        // Without this, image_urls on the HTTP path are silently dropped for every request.
+        if (!image_urls.empty() && eng.has_mmproj() && cache_n > 0) {
+            eng.reset_state();
+            cache_n = 0;
+            std::fprintf(stderr, "[nc-http] vision: %zu image(s) - KV prefix cache reset for this request\n",
+                         image_urls.size());
+        }
         if (cache_n < 0) {
             send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
             nc_close_sock(cli);
@@ -1006,7 +1017,10 @@ inline int run_openai_http_server(NcEngine& eng,
         const int split_pos = nc_prefix_split_pos(
             prompt_ids.data(), (int)prompt_ids.size(), cache_n,
             TekkenTokenizer::ID_EOS, TekkenTokenizer::ID_INST_END);
-        if (split_pos > cache_n && split_pos < (int)prompt_ids.size()) {
+        // Vision requests must take the image-splice branch below: the checkpoint-split path
+        // would prefill the whole prompt without ever injecting image embeddings.
+        const bool nc_vision_req = !image_urls.empty() && eng.has_mmproj();
+        if (!nc_vision_req && split_pos > cache_n && split_pos < (int)prompt_ids.size()) {
             if (!eng.forward_tokens(prompt_ids.data() + cache_n, split_pos - cache_n, false, nullptr, nullptr, err)) {
                 send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
                 nc_close_sock(cli);
