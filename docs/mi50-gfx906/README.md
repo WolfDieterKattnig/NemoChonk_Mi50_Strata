@@ -149,8 +149,44 @@ engine's documented cross-kernel tolerances; long-context greedy output is bit-i
 ## Milestone status
 
 M0 baseline [x] | M1 compile clean [x] | M2 unit tests 82/82 [x] | M3 CUDA parity [x] |
-M4 Nano-95B Q4_K real inference [x] | M5 performance notes (baseline numbers under M4;
-optimization work intentionally deferred until correctness, done)
+M4 Nano-95B Q4_K real inference [x] | M5 tuning [x] (M5.1 dot4, M5.2 codegen flags,
+M5.3 threading/MTP/determinism, M5.4 launcher)
+
+## M5.3 (2026-12-19): threading, MTP, and a HIP determinism finding
+
+Config sweep on the MI50 (UD-Q4_K_XL, tg medians/ranges):
+
+| Config (cpu-threads, promote, overlap, MTP) | tg tok/s |
+|---|---|
+| M0 baseline build, 16, 0, 1, no MTP | 41.7-44.9 |
+| + M5.1 dot4 | 42.4-47.8 |
+| + M5.2 codegen flags | 43.3-48.7 |
+| 32 threads instead of 16 | 47.4-50.9 (pp also 158 -> 199) |
+| 32, 0, 1, MTP d=2 | 56.2-60.6 (accept 69-78%) |
+| 32, 0, **0**, MTP d=2 (deterministic) | ~54-57, byte-stable outputs |
+| 32, 3, 0, MTP d=2, tg 512 | 49.4 at 87.9% expert VRAM hit (LRU warm) |
+
+Determinism finding (MTP path, HIP/gfx906): with the MoE CPU/GPU overlap pool at its
+default `--overlap 1`, greedy output with MTP enabled is NOT reproducible across server
+restarts: two identical eval runs flipped a near-tie token (`pivot` vs `"pivot"`) at the
+same spot. With `--overlap 0` the same MTP config is byte-stable across runs, and without
+MTP every earlier configuration (overlap 1 included) was byte-stable across three runs -
+so the variance is specific to MTP verify (T>1 token groups) combined with the overlap
+pool on HIP, consistent with the upstream note that the overlap wait-kernel timing is
+approximate on HIP (dynamic group formation then feeds different grouped-kernel shapes).
+Not chased to the kernel (engine-internal, RDNA3 HIP path shared); documented and worked
+around by shipping `--overlap 0` with MTP. Cost is minor: prefill ~-15%, decode within
+noise.
+
+## M5.4 (2026-12-19): launchers (user-facing)
+
+On the MI50 host (<gpu-host>):
+- `~/Strata-MI50/mi50-server.sh`  - OpenAI-compatible server on http://127.0.0.1:8123/v1
+  (deterministic tuned defaults: 32 threads, overlap 0, promote 0, MTP d=2; header
+  comments document the tuning flags). Auto-attaches the junction/mem thermal watchdog.
+- `~/Strata-MI50/mi50-stop.sh`
+- `~/Strata-MI50/mi50-chat.sh "question" [gen]` - one-shot CLI.
+Runs next to any other GPU workload (separate card); model files in `~/Strata-MI50/models`.
 
 Artifacts on the MI50 host (not in git): `~/Strata-MI50/validate/` (harness + taps + logs),
 `~/Strata-MI50/work/` (build scripts, container images `nc-build:rocm714gfx906`,
