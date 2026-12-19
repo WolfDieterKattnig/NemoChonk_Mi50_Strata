@@ -155,3 +155,21 @@ optimization work intentionally deferred until correctness, done)
 Artifacts on the MI50 host (not in git): `~/Strata-MI50/validate/` (harness + taps + logs),
 `~/Strata-MI50/work/` (build scripts, container images `nc-build:rocm714gfx906`,
 `tempwatch` thermal guard).
+
+## M5.1 (2026-12-19): native dot4 for gfx906 dp4a
+
+`hip_compat/intrinsics.hpp` had no gfx90x case, so every `__dp4a` (the M<=6 DP4A GEMV decode
+paths, K-quant and S-series kernels) fell to the portable SWAR loop on the MI50. gfx906 has
+`v_dot4_i32_i8` (signed byte quads, int32 wrap, no clamp - identical semantics to CUDA
+`__dp4a` and to the RDNA2 branch); added the guarded case (only `__gfx906__`, `__has_builtin`).
+Generated ISA now emits v_dot4_i32_i8 on this TU; the M2 rounding-pin (6 rcp-correction FMAs
+in the q5 kernel) is unaffected.
+
+Gates (all re-run after the change):
+- `nc_unit_test`: 82/82 PASS (integer DP4A parity tests exact as before).
+- Greedy eval vs the M4 record (`out/hip_promote0.json`): all four outputs byte-identical,
+  including the 31,236-token needle (expected: dp4a is exact int32).
+- Bench (`--bench --pp 512,2048 --tg 128 --repeats 2`, promote 0, junction peak 38 C):
+  tg 42.4-47.8 tok/s vs baseline 41.7-44.9 (~+6%); pp unchanged (prefill does not use dp4a).
+
+## M5.2 (2026-12-19): gfx906 codegen flags recipe
