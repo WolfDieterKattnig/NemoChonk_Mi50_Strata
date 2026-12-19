@@ -188,6 +188,15 @@ On the MI50 host (<gpu-host>):
 - `~/Strata-MI50/mi50-chat.sh "question" [gen]` - one-shot CLI.
 Runs next to any other GPU workload (separate card); model files in `~/Strata-MI50/models`.
 
+Client wiring (verified):
+- The engine serves OpenAI `GET /v1/models` (id `nemochonk-nano-95b` via
+  `--served-model-name`) and `POST /v1/chat/completions` on 127.0.0.1:8123.
+- Browser chat UIs (Open WebUI etc.): admin Settings -> External Connections ->
+  OpenAI API -> `http://127.0.0.1:8123/v1` (key: any value; the engine does not
+  authenticate).
+- From another machine, tunnel first: `ssh -L 8123:127.0.0.1:8123 <user>@<gpu-host>`, base URL
+  `http://127.0.0.1:8123/v1`.
+
 Artifacts on the MI50 host (not in git): `~/Strata-MI50/validate/` (harness + taps + logs),
 `~/Strata-MI50/work/` (build scripts, container images `nc-build:rocm714gfx906`,
 `tempwatch` thermal guard).
