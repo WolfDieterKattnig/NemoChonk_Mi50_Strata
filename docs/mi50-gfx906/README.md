@@ -105,3 +105,53 @@ no NVIDIA-side software changes). The reference machine is briefly idle for the 
     validate/serve_cuda.sh & ; validate/eval_http.py http://127.0.0.1:8123 cuda
     build-cuda-ref/nc_unit_test      # sanity: reference build tests pass on sm_86
     diff taps (embed/blocks/final_norm/last_logits/logits_top32) + hip.json vs cuda.json
+
+## M3 (2026-12-19): parity vs the known-good CUDA sm_86 reference - PASS
+
+Same source (this branch, commit 14c1460) built natively with CUDA 13.1 (`build-cuda-ref`,
+sm_86) and run on the reference CUDA GPU in a short (~7 min) window on a second
+machine (the window script `validate/m3_run.sh` always restores the machine to its
+normal state afterwards).
+
+Reference sanity: `build-cuda-ref/nc_unit_test` -> ALL UNIT TESTS: PASS (12 s, sm_86).
+
+Identical engine flags on both cards: `--ctx 33024 --cpu-threads 16 --expert-profile off
+--promote 0 --reasoning none`, greedy temp 0, seed default. Hardware differences that
+legitimately bound the parity: the reference GPU runs the BF16 tensor-core prefill paths
+(`nc_tc_ok` true on sm_86) that are compiled out on gfx906, and its VRAM expert pool is
+1,904/14,336 (12 GB) vs 8,316/14,336 (32 GB) - a different GPU:CPU expert-execution mix.
+Cross-arch bit-exactness is not claimed upstream (the RDNA3 report lists the CUDA-output
+exact comparison as "not run"); the engine's own cross-kernel parity gate is cosine.
+
+Parity results (taps + `validate/m3_compare.out`):
+
+| Tap (f32 stream) | cos HIP/CUDA | note |
+|---|---:|---|
+| embed.bin | 1.0000000 | 100% bit-exact |
+| block_00..03_streams | 0.9999946..0.9999947 | same band as upstream's own tap gate (0.9999943-0.9999951) |
+| block_04/05_streams | 0.9999894 / 0.9999786 | TC-vs-generic accumulation drift |
+| block_39_streams | 0.9998279 | after 28 MoE layers of mixed GPU/CPU expert mix |
+| final_norm | 0.9998282 | |
+| last_logits (262,144) | 0.9997023 | top-1 identical: id 2599 "The" (21.15 vs 21.08) |
+
+`logits_top32.txt`: ranks 0-7 identical ids/order; rank >=9 permutes inside near-tie bands
+(delta ~0.01-0.3 logit), last two tail slots swap. Greedy decoding uses the top-1, which is
+stable with >1.4 logit margin here.
+
+Greedy text comparison (`out/hip_promote0.json` vs `out/cuda.json`):
+- p3 code / p4 factual / **p5 needle at 31,236 prompt tokens**: byte-identical on both GPUs.
+- p2 quicksort: one token differs (`"pivot"` vs `pivot`) - a near-tie quote token; exactly
+  the expected consequence of cos-0.9997 logits, no coherence or capability divergence.
+
+Conclusion: gfx906 build is numerically at parity with the CUDA reference within the
+engine's documented cross-kernel tolerances; long-context greedy output is bit-identical.
+
+## Milestone status
+
+M0 baseline [x] | M1 compile clean [x] | M2 unit tests 82/82 [x] | M3 CUDA parity [x] |
+M4 Nano-95B Q4_K real inference [x] | M5 performance notes (baseline numbers under M4;
+optimization work intentionally deferred until correctness, done)
+
+Artifacts on the MI50 host (not in git): `~/Strata-MI50/validate/` (harness + taps + logs),
+`~/Strata-MI50/work/` (build scripts, container images `nc-build:rocm714gfx906`,
+`tempwatch` thermal guard).

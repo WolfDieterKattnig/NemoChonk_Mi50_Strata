@@ -1,0 +1,14 @@
+[12:55:37] STOP strata
+[12:55:42] cuda nc_unit_test
+[12:55:54] unit rc=0
+[12:55:54] cuda taps
+[12:56:16] taps rc=0
+[12:56:16] cuda server start
+{"status":"ok","arch":"nemochonk","model":"UD-Q4_K_XL","gpus":1,"peer_device":-1,"peer_direct":-1,"mtp":false,"mtp_depth":3,"max_ctx":33024,"vram_experts":1904,"total_experts":14336,"requests_served":0}[12:56:36] server up rc=0
+[12:56:36] cuda eval
+[13:02:14] eval rc=0
+[13:02:17] compare taps
+[13:02:17] compare rc=0
+[13:02:17] START strata
+active
+[13:02:22] DONE

@@ -1,0 +1,46 @@
+{
+ "p2_explain_quickstart": {
+  "text": "Quicksort is a divide-and-conquer sorting algorithm that works by selecting a pivot element from the array and partitioning the other elements into two sub-arrays according to whether they are less than or greater than the pivot. It then recursively sorts the sub-arrays, with the base case being an array of size one or",
+  "usage": {
+   "prompt_tokens": 13,
+   "completion_tokens": 64,
+   "total_tokens": 77,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  }
+ },
+ "p3_code_fib": {
+  "text": "```python\ndef fib(n, memo={}):\n    if n in memo:\n        return memo[n]\n    if n <= 1:\n        return n\n    memo[n] = fib(n-1, memo) + fib(n-2, memo)\n    return memo[n]\n```",
+  "usage": {
+   "prompt_tokens": 20,
+   "completion_tokens": 59,
+   "total_tokens": 79,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  }
+ },
+ "p4_factual": {
+  "text": "The boiling point of water at sea level is 100 degrees Celsius.",
+  "usage": {
+   "prompt_tokens": 21,
+   "completion_tokens": 14,
+   "total_tokens": 35,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  }
+ },
+ "p5_needle": {
+  "text": "The secret vault code is 8421, and the glass whale sings at midnight.",
+  "usage": {
+   "prompt_tokens": 31236,
+   "completion_tokens": 18,
+   "total_tokens": 31254,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  }
+ }
+}

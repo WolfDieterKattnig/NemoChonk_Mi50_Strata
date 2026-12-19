@@ -1,0 +1,17 @@
+block_00_streams.bin: n=156672 exact=44.2089% cos=0.9999946 max_abs=3.506e-02
+block_01_streams.bin: n=156672 exact=8.0270% cos=0.9999947 max_abs=3.291e-02
+block_02_streams.bin: n=156672 exact=4.1641% cos=0.9999947 max_abs=3.109e-02
+block_03_streams.bin: n=156672 exact=0.4130% cos=0.9999946 max_abs=2.772e-02
+block_04_streams.bin: n=156672 exact=0.0421% cos=0.9999894 max_abs=5.147e-02
+block_05_streams.bin: n=156672 exact=0.0057% cos=0.9999786 max_abs=9.471e-02
+block_39_streams.bin: n=156672 exact=0.0000% cos=0.9998279 max_abs=7.190e+00
+embed.bin: n=52224 exact=100.0000% cos=1.0000000 max_abs=0.000e+00
+final_norm.bin: n=52224 exact=10.9892% cos=0.9998282 max_abs=1.250e+00
+last_logits.bin: n=262144 exact=0.0000% cos=0.9997023 max_abs=2.399e-01
+logits_top32.txt: SIZE DIFF 651 vs 654
+p2_explain_quickstart: prompt_tokens HIP/CUDA=(13, 13) text_identical=False
+  HIP : 'Quicksort is a divide-and-conquer sorting algorithm that works by selecting a "pivot" element from the array and partitioning the other elements into two sub-ar'
+  CUDA: 'Quicksort is a divide-and-conquer sorting algorithm that works by selecting a pivot element from the array and partitioning the other elements into two sub-arra'
+p3_code_fib: prompt_tokens HIP/CUDA=(20, 20) text_identical=True
+p4_factual: prompt_tokens HIP/CUDA=(21, 21) text_identical=True
+p5_needle: prompt_tokens HIP/CUDA=(31236, 31236) text_identical=True
