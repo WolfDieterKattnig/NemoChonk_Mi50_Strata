@@ -5648,6 +5648,7 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
                   ") != model dim (" + std::to_string(cfg_.dim) + ")";
             return false;
         }
+        if (opts.image_max_edge > 0) impl_->mmproj.set_max_edge(opts.image_max_edge);
         if (impl_->mmproj.needs_img_break()) {
             const int brk_id = 12; // Tekken [IMG_BREAK]
             std::vector<uint16_t> brk_bf16((size_t)cfg_.dim);
@@ -6590,6 +6591,10 @@ bool NcEngine::step_mtp_impl(int last_token, int depth, const NcSamplingParams* 
         }
     }
     return true;
+}
+
+void NcEngine::set_image_max_edge(int e) {
+    if (impl_ && impl_->mmproj.is_loaded()) impl_->mmproj.set_max_edge(e);
 }
 
 bool NcEngine::has_mmproj() const {

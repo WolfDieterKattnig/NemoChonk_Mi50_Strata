@@ -375,6 +375,9 @@ public:
         return ok;
     }
 
+    // Longest-edge cap for photo pre-processing (0 = keep GGUF-declared size).
+    void set_max_edge(int e) { if (e > 0) cfg_.image_size = e; }
+
     bool encode_image_url(const std::string& url, std::vector<uint16_t>& out_bf16,
                           int& out_tokens, std::string& err) const {
         if (url.rfind("data:image/", 0) == 0) {

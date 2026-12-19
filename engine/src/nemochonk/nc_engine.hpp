@@ -48,6 +48,7 @@ struct NcEngineOpts {
     int kv_init_tokens = 4096;          // --kv-init: initial mapped KV tokens when elastic=true
     NcKvType kv_type = NcKvType::BF16;  // --kv: DSA K/V cache format (bf16 | q8_0 | q5_0 | q4_0)
     std::string mmproj_path;            // --mmproj PATH: optional GGUF Pixtral vision projector
+    int image_max_edge = 0;             // --image-max-edge: vision longest-edge cap (0 = GGUF default)
     std::string dump_taps_dir;          // optional directory to dump FP32 layer taps for parity checks
     bool quiet = false;
 };
@@ -314,6 +315,10 @@ public:
                                  std::string& err);
 
     bool has_mmproj() const;
+    // Cap the vision encoder's longest-edge preprocessing (pixels); 0 keeps the
+    // GGUF-declared size. Smaller = far fewer vision tokens = much faster on gfx906
+    // (no tensor cores for the vision tower) and far less VRAM headroom needed.
+    void set_image_max_edge(int e);
     bool encode_image_file(const std::string& path, std::vector<uint16_t>& out_bf16,
                            int& out_tokens, std::string& err) const;
     bool encode_image_url(const std::string& url, std::vector<uint16_t>& out_bf16,
