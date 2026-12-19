@@ -1,0 +1,24 @@
+#!/bin/sh
+# Thermal guard for the MI50 (PCI 07:00.0). Logs junction/mem/power every 5 s,
+# kills watched pids if junction >= 95 C or mem >= 89 C.
+# usage: tempwatch LOGFILE PID [PID...]
+LOG=$1; shift
+resolve() {
+  for h in /sys/bus/pci/devices/0000:07:00.0/device/hwmon/hwmon* /sys/bus/pci/devices/0000:07:00.0/hwmon/hwmon*; do
+    [ "$(cat $h/name 2>/dev/null)" = amdgpu ] && { echo $h; return; }
+  done
+}
+H=$(resolve); [ -z "$H" ] && { echo "no amdgpu hwmon under 07:00.0" >> "$LOG"; exit 3; }
+while :; do
+  TJ=$(cat $H/temp2_input 2>/dev/null); TM=$(cat $H/temp3_input 2>/dev/null); PW=$(cat $H/power1_input 2>/dev/null)
+  [ -z "$TJ" ] && H=$(resolve) && continue
+  echo "$(date +%s) junction=$((TJ/1000)) mem=$((TM/1000)) power=$((PW/1000000))" >> "$LOG"
+  if [ "$TJ" -ge 95000 ] || [ "$TM" -ge 89000 ]; then
+    echo "OVERTEMP junction=$TJ mem=$TM -> killing $*" >> "$LOG"
+    for p in "$@"; do kill -TERM "$p" 2>/dev/null; done
+    exit 2
+  fi
+  alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done
+  [ $alive -eq 0 ] && { echo "watched pids gone; stop" >> "$LOG"; exit 0; }
+  sleep 5
+done

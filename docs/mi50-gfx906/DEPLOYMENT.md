@@ -1,0 +1,118 @@
+# Deployment: NemoChonk Nano-95B on an AMD MI50 (gfx906)
+
+Validated on: Ubuntu 24.04.5, Radeon Instinct MI50 32 GB, dual Xeon (48 threads, AVX2),
+128 GB RAM. The same recipe applies to any gfx906 card (MI50/MI60/Vega 20) in an AMD64
+Linux host. Model weights are downloaded separately; budget ~55 GB disk and ~20-45 GB
+free host RAM on top of what the engine keeps in VRAM.
+
+## 0. GPU safety (do this first)
+
+gfx906 cards in workstations are often badly cooled. Set a power cap through sysfs
+(the file lives under `/sys/class/drm/cardN/device/hwmon/hwmonM/`, resolve the card by
+its PCI address or `name=amdgpu`):
+
+    echo 100000000 | sudo tee /sys/class/drm/cardN/device/hwmon/hwmonM/power1_cap   # 100 W
+
+`tempwatch` (in this directory) samples junction/HBM temperature every 5 s and SIGTERMs
+a watched engine at junction ≥ 95 °C / HBM ≥ 89 °C:
+
+    tempwatch /path/log.txt <engine_pid> &
+
+MI50 hard limits: junction 105 °C, HBM 94 °C crit.
+
+## 1. Host driver and docker
+
+Ubuntu's stock `amdgpu` kernel driver is enough (no ROCm packages needed on the host).
+Install docker, and either add your user to the `docker`/`render`/`video` groups, or run
+the provided scripts with `sudo`. The engine runs inside the community gfx906 image:
+
+    docker pull mixa3607/rocm-gfx906:7.14-complete      # ROCm 7.14 with gfx906 libs
+    docker build -t nc-build:rocm714gfx906 -f- . <<EOF  # add the toolchain on top
+    FROM mixa3607/rocm-gfx906:7.14-complete
+    RUN apt-get update && apt-get install -y --no-install-recommends \
+        cmake ninja-build g++ git ca-certificates && rm -rf /var/lib/apt/lists/*
+    EOF
+
+Container GPU access: `--device /dev/kfd --device /dev/dri --security-opt seccomp=unconfined
+--ulimit memlock=-1` (the `mi50-*.sh` launchers in this directory already do this).
+
+## 2. Model weights (not in this repo)
+
+    pip install "huggingface_hub[cli]"
+    hf download unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF \
+        --include UD-Q4_K_XL/ --local-dir ~/models-nc
+    hf download unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF \
+        mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --local-dir ~/models-nc
+
+Any gfx906-compatible quant works; smaller ones (Q3/IQ3) leave more HBM2 for experts.
+Weights remain under their own (Mistral preview) license terms.
+
+## 3. Build
+
+    docker run --rm -v $PWD:/work -w /work nc-build:rocm714gfx906 \
+        bash docs/mi50-gfx906/build-gfx906.sh /work
+
+Recipe (also in that script): CMake standalone HIP build for `gfx906` plus the two
+`-mllvm` codegen flags validated on MI50 hardware:
+
+    cmake -S engine/src/nemochonk -B build-gfx906 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DNEMOCHONK_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx906 -DCMAKE_PREFIX_PATH=/opt/rocm \
+      -DCMAKE_HIP_FLAGS="-mllvm -amdgpu-early-inline-all=true -mllvm -amdgpu-function-calls=false"
+
+Always run the test binary on the card after building:
+
+    ./build-gfx906/nc_unit_test        # must end: ALL UNIT TESTS: PASS
+
+## 4. Run
+
+Server (OpenAI-compatible, default port 8123):
+
+    ./build-gfx906/strata-nemochonk --model ~/models-nc/UD-Q4_K_XL \
+      --ctx 33024 --cpu-threads 32 --expert-profile off --reasoning none \
+      --overlap 0 --promote 0 \
+      --mtp-dir ~/models-nc/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf \
+      --mtp-depth 2 --mtp-adaptive 0 --port 8123 --host 0.0.0.0 \
+      --served-model-name nemochonk-nano-95b
+
+Flag notes (full matrix in README.md, section M5.3):
+
+- `--overlap 0` — REQUIRED with MTP for reproducible greedy output on HIP
+  (the overlap pool's expert batching is timing-dependent on wave64; see README M5.3).
+- `--promote 0` — static expert placement, reproducible results; `--promote 3` gives
+  LRU expert promotion and better hit rates for long sessions.
+- `--cpu-threads` — cold experts run on the CPU (AVX2). More threads, faster decode;
+  share politely with other engines (32 of 48 threads here).
+
+Ready-made launchers for an Ubuntu host (paths for our box — adapt):
+`mi50-server.sh`, `mi50-chat.sh`, `mi50-stop.sh`, `mi50-dashboard.sh` (all in this
+directory; they mount the repo + model dir into the container and attach the thermal
+watchdog automatically).
+
+## 5. Clients
+
+- Any OpenAI client: `http://<host>:8123/v1`, model `nemochonk-nano-95b`, no key needed.
+- Open WebUI (host networking): Settings → External Connections → OpenAI API →
+  `http://127.0.0.1:8123/v1` → Model List → pick `nemochonk-nano-95b`.
+- From another machine: `ssh -L 8123:127.0.0.1:8123 user@host`, then base URL
+  `http://127.0.0.1:8123/v1`.
+
+## 6. Watch it
+
+- `mi50-monitor.py` — terminal dashboard (GPU busy/VRAM/temps/power, engine RSS,
+  per-request tok/s, expert hit %, MTP acceptance).
+- `dashboard.py` — web dashboard + chat window on port 8124 (stdlib only, Python 3):
+  metrics auto-refresh every 2 s; the chat is proxied server-side, so no CORS setup.
+  Bind scope is your choice; it has no authentication - keep it on a trusted LAN
+  (we bind it to the LAN IP, matching how the rest of the rig is exposed).
+
+## 7. Known limitations (honest list)
+
+- one GPU; no multi-gpu/peer testing on gfx906 (the code path exists, untested here)
+- grouped MXFP4 tensor-core kernels are CUDA-only and compiled out on gfx906 (the engine
+  selects that correctly); a dot4-based grouped path is future work
+- MTP + `--overlap 1` is not reproducible on HIP (see M5.3); use `--overlap 0`
+- the web dashboard and launchers assume one MI50 at PCI 0000:07:00.0 (path auto-resolve
+  falls back to scanning PCI classes); adapt if your topology differs
+- performance is power/copy-bound: at 100 W the card never exceeds ~60 °C in our runs;
+  lifting the cap is possible (`power1_cap_max` = 178 W) - only do so with adequate
+  cooling, and keep the tempwatch guard running regardless

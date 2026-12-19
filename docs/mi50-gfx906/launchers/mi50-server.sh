@@ -1,0 +1,40 @@
+#!/bin/bash
+# MI50 NemoChonk Nano-95B (Q4_K) server -> http://127.0.0.1:8123/v1
+# Runs on its own GPU (separate from any other engine; ~20 GiB host RAM + up to
+# 32 CPU threads for cold experts).
+#
+# Tuning (edit below; container paths are /models):
+#   --overlap 0   deterministic expert execution on HIP (docs/mi50-gfx906 README M5.3)
+#   --promote 0   static expert placement => reproducible greedy output
+#   --promote 3   LRU expert promotion => better hit rate for long/mixed sessions
+#   remove the three mtp flags for strict base decoding (no speculation)
+REPO=$HOME/Strata-MI50/work/nemochonk
+MODEL=$HOME/Strata-MI50/models
+if curl -s -m 3 http://127.0.0.1:8123/health >/dev/null 2>&1; then
+  echo "already running: http://127.0.0.1:8123  (stop: ~/Strata-MI50/mi50-stop.sh)"; exit 0
+fi
+CID=$(sudo -S < ~/.sudo_pw docker run -d --rm \
+  --device /dev/kfd --device /dev/dri \
+  --security-opt seccomp=unconfined \
+  --ulimit memlock=-1 --shm-size=8g \
+  -v $REPO:/work/nemochonk \
+  -v $MODEL:/models:ro \
+  -p 127.0.0.1:8123:8123 \
+  -e HSA_USERPTR_FOR_PAGED_MEM=0 \
+  -e NC_FLAGS="--overlap 0 --promote 0 --mtp-dir /models/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mtp-depth 2 --mtp-adaptive 0" \
+  nc-build:rocm714gfx906 \
+  bash -c 'cd /work/nemochonk && exec ./build-gfx906/strata-nemochonk \
+    --model /models/UD-Q4_K_XL \
+    --ctx 33024 --cpu-threads 32 --expert-profile off --reasoning none \
+    $NC_FLAGS \
+    --port 8123 --host 0.0.0.0 --served-model-name nemochonk-nano-95b')
+echo "$CID" > ~/Strata-MI50/.server_cid
+echo "starting container $CID"
+for i in $(seq 1 60); do
+  PID=$(pgrep -f "build-gfx90[6]/strata-nemochonk" | tail -1)
+  [ -n "$PID" ] && break
+  sleep 2
+done
+[ -n "$PID" ] && setsid nohup ~/Strata-MI50/work/tempwatch ~/Strata-MI50/validate/temp-server.log $PID >/dev/null 2>&1 &
+echo "thermal watchdog on pid $PID -> ~/Strata-MI50/validate/temp-server.log"
+echo "wait ~60-90s, then:  curl http://127.0.0.1:8123/health"
