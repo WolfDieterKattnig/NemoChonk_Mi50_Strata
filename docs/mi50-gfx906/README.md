@@ -186,6 +186,11 @@ On the MI50 host (<gpu-host>):
   comments document the tuning flags). Auto-attaches the junction/mem thermal watchdog.
 - `~/Strata-MI50/mi50-stop.sh`
 - `~/Strata-MI50/mi50-chat.sh "question" [gen]` - one-shot CLI.
+- `~/Strata-MI50/mi50-monitor.py` - live 2 s dashboard: GPU busy% (amdgpu sysfs),
+  VRAM used/total, junction/mem temps + watts, engine RSS and host RAM, experts resident
+  in VRAM, requests served, and the last request's prefill/decode tok/s, expert VRAM hit%
+  and MTP acceptance (parsed from the engine's per-request `[nc-http] #N` log lines).
+  A copy lives in this directory; it runs as the plain user (docker logs via sudo -S).
 Runs next to any other GPU workload (separate card); model files in `~/Strata-MI50/models`.
 
 Client wiring (verified):
