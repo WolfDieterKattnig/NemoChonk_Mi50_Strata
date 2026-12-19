@@ -1,3 +1,52 @@
+# NemoChonk-Mi50-Strata — running Mistral 5 NemoChonk on an AMD Instinct MI50 (gfx906)
+
+**This is a community fork / first working port.** It runs the standalone
+`strata-nemochonk` inference engine (the native Strata backend for
+Mistral's `NemoChonk-Nano-95B-A7B`) on an AMD **gfx906** GPU (Radeon Instinct MI50 /
+Vega 20) over the community ROCm 7.14 gfx906 stack.
+
+Status on one MI50 32 GB + dual Xeon + 128 GB RAM:
+
+- builds clean for gfx906; `nc_unit_test` **82/82 PASS** (zero skips added, only the two
+  upstream CUDA-only tests skipped as upstream does)
+- numerical parity vs a CUDA sm_86 reference of the same source: logits cos **0.99970**,
+  identical greedy top-1, byte-identical 31K-token long-context retrieval
+- full model: Nano-95B `UD-Q4_K_XL` (49.5+3.9 GB), 8.3k/14.8k routed experts resident in
+  HBM2, rest in pinned host RAM (AVX2 cold experts)
+- measured decode **~55-61 tok/s** (MTP drafter d=2), prefill ~130-220 tok/s, card capped
+  at 100 W, junction ≤ 60 °C under load
+
+Consider this a first try: everything is documented and gated by tests, but it is one
+card, one machine. **Everyone is welcome to fork, review and improve it** — the two code
+fixes are deliberately small and isolated (`git log` explains each), and the whole
+milestone trail with logs is in [`docs/mi50-gfx906/`](docs/mi50-gfx906/).
+Start with **[DEPLOYMENT.md](docs/mi50-gfx906/DEPLOYMENT.md)**.
+
+### Credits
+
+- **Strata engine**: [Niko1221/Strata](https://github.com/Niko1221/Strata) —
+  © Niko1221 and the Strata contributors, MIT license (see `LICENSE`).
+  All of the NemoChonk architecture support (GDP, DSA, latent-MoE, MTP, the native
+  `.strata`/GGUF pipeline) is theirs.
+- **NemoChonk backend**: the `nemochonk` engine this port builds on comes from
+  [RubenTorney/Strata `feat/nemochonk-nano-95b`](https://github.com/RubenTorney/Strata)
+  (author: Ruben Torney) — base commit `bdf2a70`.
+- **Model**: [mistralai/NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)
+  by **Mistral AI** — a huge thank-you to the Mistral team for the preview release; and
+  [unsloth](https://huggingface.co/unsloth) for the GGUF quants. Model weights are
+  **not** part of this repository and are subject to their own license terms
+  (see DEPLOYMENT.md for how to download).
+- **gfx906 survival kit**: the community ROCm 7.14 gfx906 image
+  (`mixa3607/rocm-gfx906`) and the community gfx906/MI50 build reports in the upstream
+  Strata docs (`docs/OLDER_GPUS.md`), which pointed at the right compiler flags.
+
+What this fork adds: two gfx906 engine fixes (bf16 `__ldg` shim, a HIP float-contraction
+correctness fix), a native `v_dot4` dp4a path, the build recipe, test/parity evidence,
+thermal guard, launchers, terminal monitor and a web dashboard (metrics + chat).
+Everything below is the upstream Strata README.
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="app/host/public/brand/strata-lockup-dark.svg">
