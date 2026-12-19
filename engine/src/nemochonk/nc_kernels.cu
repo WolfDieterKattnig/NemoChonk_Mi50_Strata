@@ -2121,6 +2121,7 @@ __global__ void k_kv_cache_append_q5_0(const __nv_bfloat16* __restrict__ k,
                                         uint8_t* __restrict__ k_cache,
                                         uint8_t* __restrict__ v_cache,
                                         int pos_start, int T, int D) {
+    NC_FP_CONTRACT_OFF
     const int64_t b = ((int64_t)blockIdx.x * blockDim.x + threadIdx.x) >> 5;
     const int blocks_per_tok = D >> 5;
     const int64_t total_blocks = (int64_t)T * blocks_per_tok;
@@ -2146,7 +2147,9 @@ __global__ void k_kv_cache_append_q5_0(const __nv_bfloat16* __restrict__ k,
         // contraction, then its truncation of x*id + 16.5 (x*id + 16.5 >= 0.5 here, so it never goes below 0).
         const float d  = vmax / -16.0f;
         const float id = (d != 0.0f) ? __frcp_rn(d) : 0.0f;
-        const int xi = min(31, (int)__fadd_rn(__fmul_rn(xf, id), 16.5f));
+        float xprod = __fmul_rn(xf, id);
+        NC_PIN_F32(xprod);   // keep the two roundings separate (see nc_kernels.cuh)
+        const int xi = min(31, (int)__fadd_rn(xprod, 16.5f));
         const int xi_hi = __shfl_down_sync(0xffffffffu, xi, 16);
         uint32_t qh = ((uint32_t)(xi >> 4) & 1u) << lane;   // OR-reduce: shuffles only (HIP has them too)
         #pragma unroll

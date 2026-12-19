@@ -15,6 +15,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "nc_kernels.cuh"   // NC_FP_CONTRACT_* macros
 
 #if defined(NC_MMPROJ_STB_IMPL) && !defined(STB_IMAGE_IMPLEMENTATION)
 #define STB_IMAGE_IMPLEMENTATION
@@ -174,13 +175,16 @@ __global__ void k_mm_weights(const float* in, MmB* out, int count) {
     if (t<count) out[t]=__float2bfloat16_rn(in[t]);
 }
 __global__ void k_mm_heads(const MmB* in, float* out, const float* cs, const float* sn, int n) {
+    NC_FP_CONTRACT_OFF
     int t=blockIdx.x*blockDim.x+threadIdx.x;
     if (t>=n*1024) return;
     int row=t/1024, h=t/64%16, j=t%64*2;
     int p=(h*n+row)*128+j, a=row*128+j;
     float x=__bfloat162float(in[2*t]), y=__bfloat162float(in[2*t+1]);
-    out[p]   = cs ? __fmul_rn(x,cs[a])-__fmul_rn(y,sn[a]) : x;
-    out[p+1] = cs ? __fmul_rn(x,sn[a])+__fmul_rn(y,cs[a]) : y;
+    float t0 = __fmul_rn(x,cs[a]), t1 = __fmul_rn(y,sn[a]), t2 = __fmul_rn(x,sn[a]), t3 = __fmul_rn(y,cs[a]);
+    NC_PIN_F32(t0); NC_PIN_F32(t1); NC_PIN_F32(t2); NC_PIN_F32(t3);
+    out[p]   = cs ? t0-t1 : x;
+    out[p+1] = cs ? t2+t3 : y;
 }
 
 __global__ void k_mm_flat(const float* in, MmB* out, int n) {

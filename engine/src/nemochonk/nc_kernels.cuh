@@ -3,6 +3,32 @@
 
 #include "nc_gguf.hpp"
 
+// HIP-clang lowers the explicitly-rounded float intrinsics (__fmul_rn/__fadd_rn, ...) to plain mul/add, and
+// -ffp-contract=fast then contracts them into one FFMA. nvcc never contracts across the CUDA intrinsics, and the
+// engine relies on that for its bit-exact CUDA contract (ggml two-rounding Q5_0 codes). The pair below re-splits
+// exactly those kernels (the pragma at a function body start pops at the closing brace, so nothing leaks;
+// nvcc builds ignore the macros: clang-only pragma, guarded).
+#ifndef NC_FP_CONTRACT_OFF
+#if defined(__clang__) && defined(__HIP__)
+#define NC_FP_CONTRACT_OFF     _Pragma("clang fp contract(off)")
+#define NC_FP_CONTRACT_DEFAULT _Pragma("clang fp contract(fast)")  // clang has no "default"; the engine builds with contract=fast
+#else
+#define NC_FP_CONTRACT_OFF
+#define NC_FP_CONTRACT_DEFAULT
+#endif
+#endif
+
+// On HIP-clang the CUDA rounding intrinsics arrive as inlined libdevice bodies carrying their own fast-math
+// flags, so -ffp-contract=fast re-fuses the __fmul_rn/__fadd_rn pair into one FFMA regardless of the pragma
+// above. Pinning the product in an empty inline-asm is an opaque value barrier the back-end cannot fold
+// across; one VGPR move (the AMD back-end has no read-write float constraint), no local memory, and nvcc builds never see it.
+#if defined(__clang__) && defined(__HIP__)
+#define NC_PIN_F32(v) do { float _pinned; asm volatile("v_mov_b32_e32 %0, %1" : "=v"(_pinned) : "v"(v)); (v) = _pinned; } while (0)
+#else
+#define NC_PIN_F32(v)
+#endif
+
+
 #include <cublas_v2.h>
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
