@@ -41,6 +41,8 @@ Nemochonk Ceat-Sheet
  ```
 
  Shows GPU busy %, VRAM, temps, watts, RAM, experts, per-request tok/s / expert-hit / MTP stats — plus a chat window and the context
+ Chat: das Feld \"max tokens\" regelt, wie lang eine Antwort werden darf - 256 bis 16384, Standard 2048. Steht in der Tabelle \"Max tokens\",
+ ist das kein Fehler: die Antwort hat genau diese Zahl erreicht; die Antwortzeile sagt das inzwischen auch.
  selector. Note: while a photo is being encoded the engine is deliberately "busy-deaf" for ~1 min — don't restart it.
 
  2. Terminal monitor (2 s refresh, in an SSH window):
