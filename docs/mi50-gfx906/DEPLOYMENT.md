@@ -110,9 +110,11 @@ Ready-made launchers for an Ubuntu host (paths for our box — adapt):
 `mi50-ui-stop.sh` (all in this directory; they mount the repo + model dir into the
 container and attach the thermal watchdog automatically).
 
-Sharing the box with another engine (measured in README.md, M6b): start with
-`CTX=33024 NC_THREADS=16 ~/Strata-MI50/mi50-server.sh`. Both cards sit on NUMA node 0 of
-a 48-thread box, and 32 threads plus a second engine's workers oversubscribe it.
+Sharing the box with another engine (measured in README.md, M6b and M6c): start with
+`CTX=33024 ~/Strata-MI50/mi50-server.sh` and **leave the threads at the default 32**.
+Cutting them to 16 cost the MI50 about 18 % of its decode speed and did not ease the memory
+pressure at all. `NC_THREADS` is for a host with fewer than about 24 threads; the knob that
+controls pressure from a shared box is the MI50's context, not its thread count.
 
 ## 5. Clients
 

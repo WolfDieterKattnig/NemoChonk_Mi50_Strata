@@ -371,11 +371,46 @@ stayed flat through a 40 s generation. Host went from 61 to 36 GiB available. Bo
 engines stayed alive; no OOM entry in dmesg. Its first requests after that will read
 those pages back off the NVMe, which was not measured (the gateway needs its key).
 
-Decode is lower than the 41.7-44.9 tok/s M5 lists for the same ctx and thread count.
-Two candidates, not separated here: the 2 GiB vision reserve costs expert residency
-(7685 experts in VRAM, 52 %, against 8207 / 58 % without it), and the co-running engine
-takes threads and bandwidth. To separate them: run with `NC_VISION=0` once, and with
-`NC_THREADS=32` once, same prompt.
+Decode is lower than the 41.7-44.9 tok/s M5 lists for the same ctx and thread count. That
+was measured the same day rather than guessed at; the answer is in M6c below.
+
+## M6c (2026-12-31): why decode was low - threads, not the vision reserve (2x2)
+
+Same box, the RTX 3060 instance running the whole time, same prompt (46 tokens in), 1400
+tokens out, `temperature 0`, two runs per cell. Figures from the engine's own log lines
+(Measured). Started with `CTX=33024` and the two knobs varied.
+
+| ctx 33024 | experts in VRAM | VRAM hit | decode, run 1 / run 2 | prefill | card peak junc / HBM |
+|---|---|---|---|---|---|
+| 16 threads, 2.0 GiB reserve | 7685 (51.8 %) | 52.0-52.3 % | 35.93 / 36.02 | 37.5-42.9 | 51 / 48 C |
+| 16 threads, 0.375 GiB reserve | 8207 (55.3 %) | 55.9-56.0 % | 37.44 / 39.73 | 39.0-41.1 | 53 / 50 C |
+| 32 threads, 2.0 GiB reserve | 7685 (51.8 %) | 52.0 % | 43.05 / 45.57 | 42.9-46.7 | 55 / 51 C |
+| 32 threads, 0.375 GiB reserve | 8207 (55.3 %) | 56.0 % | 44.89 / 47.33 | 45.1-55.2 | 55 / 51 C |
+
+What separates the gap:
+
+- **Threads 16 -> 32: +7.5 to +9.5 tok/s, about a fifth of the speed.** That is the whole
+  gap and more: at 32 threads the MI50 reaches 43-47 tok/s *with the other engine up*, above
+  the 41.7-44.9 tok/s M5 lists for 16 threads alone. My `NC_THREADS=16` "be considerate" run
+  cost the MI50 about 18 % and bought nothing measurable.
+- **The 2 GiB vision reserve costs 1.8-3.7 tok/s (about 5 %)**, not the 15 % the expert count
+  would suggest: it drops residency from 55.3 % to 51.8 % of experts (8207 -> 7685) and the
+  hit rate from 56.0 % to 52.0 %.
+- **The card is cool in every cell**: peak junction 55 C, HBM 51 C at 32 threads, against
+  limits of 105 / 94 C and the guard at 95 / 89. Two engines do not make this card run hot.
+- **Prefill likes threads too**: up to 55.2 tok/s at 32 threads and low reserve, against 37.5
+  at 16 and 2.0 - the same 46-token prompt.
+
+Not measured: the other engine's own latency. Its pages were evicted at MI50 load (M6b) and
+host swap went from 182 MB to 582 MB across the four cells. That growth tracks the four
+engine restarts, each of which reads about 50 GB and pushes the other engine's cache out - it
+does not track thread count, so do not read it as "32 threads caused swapping". Timing the
+3060 gateway needs its API key.
+
+Practical answer for a shared box: leave the launcher's default 32 threads, and set the
+context. `NC_THREADS` is for a box with fewer cores than this, not for being polite to a
+second engine. If the other engine's cache matters to you, the knob for that is the MI50's
+context (host expert pool), not its thread count.
 
 ### A safety finding worth more than the numbers
 
