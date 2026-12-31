@@ -328,11 +328,28 @@ def sample():
         STATE["latest"] = {
             "sys": gpu, "cpu_pct": cpu,
             "disk": {"read_mbs": rd_mbs, "write_mbs": wr_mbs},
-            "rss_gib": engine_rss_gib(), "engine": engine_health(), "cpu_temp_c": cpu_temp_c(),
+            "rss_gib": engine_rss_gib(), "cpu_temp_c": cpu_temp_c(),
             "host": ({"used_gib": round((mi["MemTotal"] - mi["MemAvailable"]) / 1048576.0, 0),
                       "total_gib": round(mi["MemTotal"] / 1048576.0, 0)} if mi else
                      {"used_gib": None, "total_gib": None}),
         }
+        # The engine answers /health from the same single thread that is busy generating,
+        # so a poll during a request times out. That is the card working, not dying: keep
+        # the last good answer for a short while and say how old it is, instead of
+        # blanking the cards and calling an engine that is mid-request "offline".
+        health = engine_health()
+        if health:
+            STATE["engine_last"] = {"info": health, "at": now}
+        cached = STATE.get("engine_last")
+        if health:
+            STATE["latest"]["engine"], STATE["latest"]["engine_fresh"] = health, True
+            STATE["latest"]["engine_age"] = 0
+        elif cached and now - cached["at"] < 60:
+            STATE["latest"]["engine"], STATE["latest"]["engine_fresh"] = cached["info"], False
+            STATE["latest"]["engine_age"] = round(now - cached["at"])
+        else:
+            STATE["latest"]["engine"], STATE["latest"]["engine_fresh"] = None, False
+            STATE["latest"]["engine_age"] = None
 
 
 def poller():
@@ -383,6 +400,8 @@ def stats():
         "rss_gib": latest.get("rss_gib"),
         "host": latest.get("host") or {"used_gib": None, "total_gib": None},
         "engine": latest.get("engine"),
+        "engine_fresh": latest.get("engine_fresh", False),
+        "engine_age": latest.get("engine_age"),
         "requests": requests,
         "live": live,
         "totals": totals,
@@ -768,8 +787,10 @@ function render(s){
   const link=y&&y.link_speed?('Gen'+(GEN[rate]||Math.round(parseFloat(rate)||0))):'';
   $('#dev').textContent=(y&&y.name?y.name+' \u00b7 '+y.id:'MI50')+(link?' \u00b7 '+link+' x'+y.link_width:'');
   const eng=$('#engine');
-  eng.dataset.state=live?'busy':(e?'up':'down');
-  eng.textContent=e?('engine up \u00b7 '+num(e.requests_served)+' requests \u00b7 ctx '+ctxLabel(e.max_ctx))
+  const fresh=s.engine_fresh!==false;
+  eng.dataset.state=live?'busy':(e?(fresh?'up':'busy'):'down');
+  eng.textContent=e?('engine '+(fresh?'up':'busy, not answering while it works')+' \u00b7 '+num(e.requests_served)+' requests \u00b7 ctx '+ctxLabel(e.max_ctx)
+      +(fresh?'':' \u00b7 readings '+(s.engine_age||0)+'s ago'))
     :'engine offline \u2014 or busy: a photo prefill runs about a minute';
   const sel=$('#ctxsel');
   if(sel.options.length===0){(s.ctx_choices||[]).forEach((c)=>{const o=document.createElement('option');o.value=c;o.textContent=Math.round(c/1024)+'K';sel.appendChild(o)});}
