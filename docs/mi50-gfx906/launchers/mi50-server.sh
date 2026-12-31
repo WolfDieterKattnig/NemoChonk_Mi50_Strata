@@ -14,6 +14,10 @@ MODEL=$HOME/Strata-MI50/models
 # the ceiling is VRAM - every 32K of ctx costs KV and pushes ~800 experts to host RAM.
 # Tested-safe values (see docs/mi50-gfx906 README M5.5): 33024 (default), 65536, 131072.
 CTX=${CTX:-262144}
+# CPU threads for the cold-expert AVX2 path. 32 is what the M5 notes measured; when
+# another engine shares this host, lower it (NC_THREADS=16): the box has 48 threads and
+# both engines want the memory bandwidth of the NUMA node the card sits on.
+THREADS=${NC_THREADS:-32}
 # VRAM headroom per GPU for vision encoding activations (mmproj scratch). The engine
 # default (0.375 GiB) is too small for phone-resolution photos -> "not enough free GPU
 # memory to encode the image". 2 GiB covers ~1024x1365; raises to 3 for bigger.
@@ -39,12 +43,12 @@ CID=$(sudo -S < ~/.sudo_pw docker run -d --name nc-mi50 \
   -v $MODEL:/models:ro \
   -p 127.0.0.1:8123:8123 \
   -e HSA_USERPTR_FOR_PAGED_MEM=0 \
-  -e CTX="$CTX" -e MM="$MM" -e RESERVE="$RESERVE" -e EDGE="$EDGE" \
+  -e CTX="$CTX" -e MM="$MM" -e RESERVE="$RESERVE" -e EDGE="$EDGE" -e THREADS="$THREADS" \
   -e NC_FLAGS="--overlap 0 --promote 0 --mtp-dir /models/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mtp-depth 2 --mtp-adaptive 0" \
   nc-build:rocm714gfx906 \
   bash -c 'cd /work/nemochonk && exec ./build-gfx906/strata-nemochonk \
     --model /models/UD-Q4_K_XL \
-    --ctx $CTX --cpu-threads 32 --expert-profile off --reasoning none \
+    --ctx $CTX --cpu-threads $THREADS --expert-profile off --reasoning none \
     $NC_FLAGS $MM --vram-reserve-gb $RESERVE --image-max-edge $EDGE \
     --port 8123 --host 0.0.0.0 --served-model-name nemochonk-nano-95b')
 echo "$CID" > ~/Strata-MI50/.server_cid
