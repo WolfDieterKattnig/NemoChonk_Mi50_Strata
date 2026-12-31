@@ -337,11 +337,33 @@ still be the page) and the collectors. Chat streaming was driven against
 through the proxy, the Monitor showed tokens and tok/s while the request was running,
 the reply rendered bold/code markup, and Stop after 0.35 s kept 39 characters with the
 stats line "stopped".
-Not checked here: a chat against the real MI50 engine (the engine was not started - see
-the RAM and thread notes above), and how either page costs under load.
+A chat against the real engine was run later the same day, and the measured co-run numbers are
+in M6b, M6c and M6d below. Still not measured: what the page itself costs the host in CPU while
+a request streams.
 
 Units note: `mem_info_vram_used` is in bytes, the same figure rocm-smi prints (the idle
 card shows 10874880 = about 10 MiB, not GiB). `mem_info_vram_total` is bytes too.
+
+### The three GPU temperatures, picked by name (2026-12-31)
+
+The card answers three temperature sensors and the kernel names them: `temp1_label=edge`,
+`temp2_label=junction`, `temp3_label=mem`. The page and the `tempwatch` guard used to take them
+by hwmon file number, which is not a promise - a kernel that enumerates them in another order
+would have had the guard watching the wrong die temperature. Both now read the label, keep the
+numbering only as a fallback, and write a NOTE to `ui.out` / the guard log when they had to use
+it. The guard's trip points are unchanged (junction 95 C, HBM 89 C); it only logs the edge
+reading as well now. The same risk exists for units - amdgpu reports millidegrees, and a
+reading under 1000 is treated as plain degrees and scaled up rather than divided down to 0, which
+is the direction that would have kept the guard from ever firing.
+
+Side by side with the rig's other page (`/opt/mi50-monitor` on port 8075, a separate tool that
+is not part of this repo), idle: edge 31, junction 34, HBM 36-37 C, 20 W of a 100 W cap, core
+923 against its 925 MHz, HBM 350 MHz both. During a short generation the page read junction 45 C,
+HBM 42 C, edge 35 C at 112 W. The page now shows all three temperatures and the HBM clock, which
+only the other page used to show; the HBM clock comes from `freq2_input` and tracks the level the
+driver marks with `*` in `pp_dpm_mclk` - 350 MHz idle, 800 MHz measured during a generation, with
+the card's table at 350 / 800 / 1000 MHz. Junction stays the headline value, because junction is
+what the guard reacts to.
 
 ## M6b (2026-12-31): this engine and an RTX 3060 Strata instance, same box, measured
 

@@ -1,6 +1,12 @@
 #!/bin/sh
-# Thermal guard for the MI50 (PCI 07:00.0). Logs junction/mem/power every 5 s,
-# kills watched pids if junction >= 95 C or mem >= 89 C.
+# Thermal guard for the MI50 (PCI 07:00.0). Logs edge/junction/mem/power every 5 s and
+# kills the watched pids if junction >= 95 C or mem >= 89 C.
+#
+# Those two numbers are this guard's own trip points and stay as they are: they are lower
+# than the card's crit limits (junction 105 C, HBM 94 C) and independent of the warning
+# levels the web pages colour at. The edge sensor is logged for the reader but does not
+# trip anything.
+#
 # usage: tempwatch LOGFILE PID [PID...]
 LOG=$1; shift
 resolve() {
@@ -8,11 +14,52 @@ resolve() {
     [ "$(cat $h/name 2>/dev/null)" = amdgpu ] && { echo $h; return; }
   done
 }
-H=$(resolve); [ -z "$H" ] && { echo "no amdgpu hwmon under 07:00.0" >> "$LOG"; exit 3; }
+
+# The kernel names its own sensors - on this card temp1 is edge, temp2 junction, temp3 mem -
+# and the name, not the tempN number, is what stays true if a kernel enumerates them in
+# another order. Pick by name; fall back to this card's numbering only when there is no
+# label to read, and say so in the log, because from that point the guard is acting on an
+# assumption rather than on the driver's word.
+arm() {
+  H=$(resolve)
+  [ -z "$H" ] && return 1
+  TJF=""; TMF=""; TEF=""
+  for f in "$H"/temp*_label; do
+    l=$(cat "$f" 2>/dev/null); p="${f%_label}_input"
+    case "$l" in
+      junction) TJF=$p ;;
+      mem)      TMF=$p ;;
+      edge)     TEF=$p ;;
+    esac
+  done
+  if [ -z "$TJF" ] || [ -z "$TMF" ]; then
+    [ -z "$TJF" ] && TJF=$H/temp2_input
+    [ -z "$TMF" ] && TMF=$H/temp3_input
+    [ -z "$TEF" ] && TEF=$H/temp1_input
+    echo "$(date +%s) NOTE temp*_label unreadable; assuming temp1=edge temp2=junction temp3=mem" >> "$LOG"
+  fi
+  # amdgpu reports millidegrees (30000 is 30 C). If a driver ever reports plain degrees,
+  # scaling up keeps the trip points below real; dividing the millidegree reading instead
+  # would read 0 C and the guard would never fire, which is the dangerous way to be wrong.
+  probe=$(cat "$TJF" 2>/dev/null)
+  if [ -n "$probe" ] && [ "$probe" -lt 1000 ] && [ "$SCALE" = 1 ]; then
+    SCALE=1000
+    echo "$(date +%s) NOTE sensor read below 1000; treating readings as degrees, not millidegrees" >> "$LOG"
+  fi
+  return 0
+}
+SCALE=1
+arm || { echo "no amdgpu hwmon under 07:00.0" >> "$LOG"; exit 3; }
 while :; do
-  TJ=$(cat $H/temp2_input 2>/dev/null); TM=$(cat $H/temp3_input 2>/dev/null); PW=$(cat $H/power1_input 2>/dev/null)
-  [ -z "$TJ" ] && H=$(resolve) && continue
-  echo "$(date +%s) junction=$((TJ/1000)) mem=$((TM/1000)) power=$((PW/1000000))" >> "$LOG"
+  TJ=$(cat "$TJF" 2>/dev/null); TM=$(cat "$TMF" 2>/dev/null); TE=$(cat "$TEF" 2>/dev/null); PW=$(cat "$H/power1_input" 2>/dev/null)
+  if [ -z "$TJ" ] || [ -z "$TM" ]; then
+    # The hwmon index can move when the card resets; find the sensor files again.
+    sleep 5; arm; continue
+  fi
+  if [ "$SCALE" = 1000 ]; then
+    TJ=$((TJ*1000)); TM=$((TM*1000)); [ -n "$TE" ] && TE=$((TE*1000))
+  fi
+  echo "$(date +%s) junction=$((TJ/1000)) mem=$((TM/1000)) edge=$((TE/1000)) power=$((PW/1000000))" >> "$LOG"
   if [ "$TJ" -ge 95000 ] || [ "$TM" -ge 89000 ]; then
     echo "OVERTEMP junction=$TJ mem=$TM -> killing $*" >> "$LOG"
     for p in "$@"; do

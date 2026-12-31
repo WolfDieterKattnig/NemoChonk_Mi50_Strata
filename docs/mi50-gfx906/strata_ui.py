@@ -35,6 +35,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -113,6 +114,74 @@ def num(path):
     return int(v) if v.lstrip("-").isdigit() else None
 
 
+def hwmon_temps(hw):
+    """GPU temperatures keyed by the name the kernel gives them.
+
+    The kernel labels its own sensors - on this card temp1 is edge, temp2 junction, temp3
+    mem - and the label, not the tempN number, is what stays true across kernels. Reading
+    by number is kept only as a fallback for when the label files cannot be read, and the
+    result says which of the two was used, because that is a weaker claim.
+    """
+    out = {"edge_c": None, "junction_c": None, "mem_c": None, "temp_src": None}
+
+    def celsius(raw):
+        """amdgpu reports millidegrees (30000 is 30 C). A reading under 1000 is taken as
+        already being degrees: dividing that would silently show 0 C, and the guard next
+        door would then never fire, which is the worse way to be wrong."""
+        if raw is None:
+            return None
+        return raw // 1000 if raw >= 1000 else raw
+
+    want = {"edge": "edge_c", "junction": "junction_c", "tj": "junction_c",
+            "mem": "mem_c", "memory": "mem_c", "hbm": "mem_c", "hbm2": "mem_c"}
+    paths = []
+    for f in glob.glob(hw + "/temp*_input"):
+        name = os.path.basename(f)
+        try:
+            idx = int(name[4:-6])
+        except ValueError:
+            idx = 99
+        paths.append((idx, f))
+    paths.sort()
+    labelled = False
+    for idx, f in paths:
+        label = (rd(f[:-6] + "_label") or "").strip().lower()
+        key = want.get(label)
+        if key and out[key] is None:
+            out[key] = celsius(num(f))
+            labelled = True
+    if not labelled:
+        for idx, f in paths:
+            if idx == 1 and out["edge_c"] is None:
+                out["edge_c"] = celsius(num(f))
+            elif idx == 2 and out["junction_c"] is None:
+                out["junction_c"] = celsius(num(f))
+            elif idx == 3 and out["mem_c"] is None:
+                out["mem_c"] = celsius(num(f))
+    if paths:
+        out["temp_src"] = "labels" if labelled else "order-fallback"
+    return out
+
+
+def hwmon_freqs(hw):
+    """Core and HBM clock in MHz from the hwmon freq files (they report Hz).
+
+    On this card freq1 is the graphics clock and freq2 is the HBM clock, and both agree with
+    the level the driver marks with '*' in pp_dpm_sclk / pp_dpm_mclk: 923 MHz against
+    "0: 925Mhz *", and 350 MHz idle against "0: 350Mhz *", rising to 800 MHz during a
+    generation (the card's HBM table is 350 / 800 / 1000 MHz). The hwmon files are read
+    because they answer without parsing a table.
+    """
+    out = {"clock_mhz": None, "mem_clock_mhz": None}
+    v = num(hw + "/freq1_input")
+    if v:
+        out["clock_mhz"] = v // 1000000
+    v = num(hw + "/freq2_input")
+    if v:
+        out["mem_clock_mhz"] = v // 1000000
+    return out
+
+
 def gpu_readings():
     base = gpu_base()
     if not base:
@@ -126,16 +195,24 @@ def gpu_readings():
         "vram_total": num(base + "/mem_info_vram_total"),
         "link_speed": rd(base + "/current_link_speed") or None,
         "link_width": rd(base + "/current_link_width") or None,
-        "junction_c": None, "mem_c": None, "power_w": None, "power_cap_w": None,
-        "clock_mhz": None, "fan_pct": None,
+        "edge_c": None, "junction_c": None, "mem_c": None, "temp_src": None,
+        "power_w": None, "power_cap_w": None,
+        "clock_mhz": None, "mem_clock_mhz": None, "fan_pct": None,
     }
     if hw:
-        for label, key, scale in (("temp2_input", "junction_c", 1000), ("temp3_input", "mem_c", 1000),
-                                  ("power1_input", "power_w", 1000000), ("power1_cap", "power_cap_w", 1000000),
-                                  ("freq1_input", "clock_mhz", 1000000)):
+        out.update(hwmon_temps(hw))
+        for label, key, scale in (("power1_input", "power_w", 1000000),
+                                  ("power1_cap", "power_cap_w", 1000000)):
             v = num(hw + "/" + label)
             if v is not None:
                 out[key] = v // scale if scale > 1 else v
+        out.update(hwmon_freqs(hw))
+        if out["temp_src"] == "order-fallback" and not STATE.get("temp_warned"):
+            # Named in ui.out so it can be traced: the page is then labelling sensors by
+            # position, which is an assumption rather than the kernel's own word.
+            STATE["temp_warned"] = True
+            sys.stderr.write("strata_ui: temp*_label unreadable; falling back to tempN "
+                             "order (1=edge, 2=junction, 3=mem)\n")
         fan = num(hw + "/fan1_input")
         # A passively cooled card reports 0 or nothing; the app omits the reading
         # rather than showing a fan that is not there.
@@ -774,6 +851,17 @@ function tab(n){TAB=n;localStorage.setItem('mi50.tab',n);
   $('#viewseg').style.display=n==='monitor'?'inline-flex':'none';
   if(n==='chat')ensureRendered();}
 
+/* The card has three named GPU sensors. junction is the headline because that is the one
+   the guard reacts to; edge and HBM2 ride along so the reader can tell which of the three
+   a number came from. The names come from temp*_label, so they are the kernel's. */
+function tempsSub(y){
+  if(!y)return 'no amdgpu sensors';
+  const p=[];
+  if(has(y.edge_c))p.push('edge '+num(y.edge_c)+' \u00b0C');
+  if(has(y.mem_c))p.push('HBM2 '+num(y.mem_c)+' \u00b0C');
+  return p.length?p.join(' \u00b7 '):'edge and HBM2 temperature unavailable';
+}
+
 /* Monitor: the same card order as MonitorScreen. Cards the MI50 cannot answer are
    kept and labelled Unavailable, which is what the app does for an integrated GPU. */
 function render(s){
@@ -837,9 +925,9 @@ function render(s){
   grid.appendChild(metricCard({label:'CPU',icon:'cpu',source:'measured',value:num(s.cpu_pct),unit:has(s.cpu_pct)?'%':'',
     sub:'load 1m '+num(s.load1,2),chart:spark('CPU utilization',h.cpu||[],'%',{timestamps:ts,maximum:100})}));
   if(detail){
-    grid.appendChild(metricCard({label:'GPU temp',hint:'junction (core) with HBM2 alongside; the watchdog stops the engine at junction 95 C, HBM 89 C',
+    grid.appendChild(metricCard({label:'GPU temp',hint:'edge / junction / HBM2, named by the kernel; the watchdog stops the engine at junction 95 C, HBM 89 C',
       icon:'thermometer',source:'sensor',value:num(y&&y.junction_c),unit:has(y&&y.junction_c)?'\u00b0C':'',
-      sub:(y&&has(y.mem_c))?('HBM2 '+num(y.mem_c)+' \u00b0C'):'HBM temperature unavailable',
+      sub:tempsSub(y),
       chart:spark('Junction',h.junction||[],'\u00b0C',{timestamps:ts,maximum:95,secondary:{data:h.mem||[],label:'HBM',tone:'var(--st-warn)'}})}));
     grid.appendChild(metricCard({label:'Power',icon:'bolt',source:'sensor',value:num(y&&y.power_w),unit:has(y&&y.power_w)?'W':'',
       sub:(y&&has(y.power_cap_w))?('of '+num(y.power_cap_w)+' W cap'):'GPU power draw',
@@ -859,6 +947,7 @@ function render(s){
   const strip=[];
   if(has(s.energy_wh))strip.push({l:'Energy since page start',v:s.energy_wh>=1000?(num(s.energy_wh/1000,2)+' kWh'):(num(s.energy_wh,1)+' Wh')+' (integrated)'});
   if(y&&has(y.clock_mhz))strip.push({l:'GPU clock',v:num(y.clock_mhz)+' MHz'});
+  if(y&&has(y.mem_clock_mhz))strip.push({l:'HBM2 clock',v:num(y.mem_clock_mhz)+' MHz'});
   if(y&&has(y.fan_pct))strip.push({l:'GPU fan',v:num(y.fan_pct)+'%'});
   if(has(s.cpu_temp_c))strip.push({l:'CPU temperature',v:num(s.cpu_temp_c)+'\u00b0C'});
   if(strip.length){const sec=document.createElement('section'); sec.className='st-card monitor-readings';
@@ -1223,6 +1312,50 @@ def selftest():
             os.remove(jsfile)
         except Exception:
             pass
+    # Sensor naming: the page (and the guard, which does the same thing in sh) must believe
+    # the kernel's label rather than the tempN number. Three fake hwmon directories, so this
+    # needs no GPU and runs on any machine.
+    import shutil
+    import tempfile
+
+    def fake_hwmon(files):
+        d = tempfile.mkdtemp(prefix="ui-hwmon-")
+        for name, body in files.items():
+            open(os.path.join(d, name), "w").write(body + "\n")
+        return d
+
+    named = fake_hwmon({"temp1_input": "30000", "temp1_label": "edge",
+                        "temp2_input": "32000", "temp2_label": "junction",
+                        "temp3_input": "36000", "temp3_label": "mem",
+                        "freq1_input": "923000000", "freq2_input": "350000000"})
+    got = hwmon_temps(named)
+    if (got["edge_c"], got["junction_c"], got["mem_c"], got["temp_src"]) != (30, 32, 36, "labels"):
+        problems.append("hwmon_temps by label gave %r" % (got,))
+    fq = hwmon_freqs(named)
+    if (fq["clock_mhz"], fq["mem_clock_mhz"]) != (923, 350):
+        problems.append("hwmon_freqs gave %r" % (fq,))
+    # A kernel that numbers them the other way round must not move the names.
+    shuffled = fake_hwmon({"temp1_input": "32000", "temp1_label": "junction",
+                           "temp2_input": "30000", "temp2_label": "edge",
+                           "temp3_input": "36000", "temp3_label": "mem"})
+    got = hwmon_temps(shuffled)
+    if (got["junction_c"], got["edge_c"]) != (32, 30):
+        problems.append("hwmon_temps followed the number, not the label: %r" % (got,))
+    unnamed = fake_hwmon({"temp1_input": "30000", "temp2_input": "32000", "temp3_input": "36000"})
+    got = hwmon_temps(unnamed)
+    if (got["junction_c"], got["mem_c"], got["temp_src"]) != (32, 36, "order-fallback"):
+        problems.append("hwmon_temps fallback gave %r" % (got,))
+    # Millidegrees is what amdgpu does, but a driver that reported plain degrees must not
+    # be divided down to 0, which would quieten both this page and the guard.
+    plain = fake_hwmon({"temp1_input": "30", "temp1_label": "edge",
+                        "temp2_input": "32", "temp2_label": "junction",
+                        "temp3_input": "36", "temp3_label": "mem"})
+    got = hwmon_temps(plain)
+    if (got["edge_c"], got["junction_c"], got["mem_c"]) != (30, 32, 36):
+        problems.append("hwmon_temps treated plain degrees as millidegrees: %r" % (got,))
+    for d in (named, shuffled, unnamed, plain):
+        shutil.rmtree(d, ignore_errors=True)
+    print("sensor naming: label wins over tempN order; freq1=core, freq2=HBM")
     s = stats()
     json.dumps(s)
     # Routing is where a page like this fails in practice: a link with a query
