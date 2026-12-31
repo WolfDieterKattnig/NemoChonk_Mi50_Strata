@@ -371,6 +371,14 @@ stayed flat through a 40 s generation. Host went from 61 to 36 GiB available. Bo
 engines stayed alive; no OOM entry in dmesg. Its first requests after that will read
 those pages back off the NVMe, which was not measured (the gateway needs its key).
 
+Accounting note, so the numbers above are not used wrong: the 90.8 -> 79.2 GiB and
+28.4 -> 19.6 GiB figures came from a first pass that summed the process's smaps ranges, and
+that script was not kept, so the figures are indicative and not comparable to a second
+method. The same process read the consistent way (`/proc/<pid>/smaps_rollup`, the method used
+from M6d on) gives Rss 72.8 GB, Pss 69.4 GiB, Pss_File 11.7 GiB, Swap 475 MB. What both
+methods show is the direction: the other engine's file-backed model cache is reclaimed when
+the MI50 engine loads.
+
 Decode is lower than the 41.7-44.9 tok/s M5 lists for the same ctx and thread count. That
 was measured the same day rather than guessed at; the answer is in M6c below.
 
@@ -423,4 +431,69 @@ unprivileged account, which root's process refuses, so even a firing guard would
 logged a kill and killed nothing. Fixed: `/proc/<pid>` decides liveness, and the kill
 falls back to sudo. Verified armed afterwards - three fresh samples 5 s apart, no exit.
 Until that fix is picked up, treat a containerised MI50 run as unguarded.
+
+## M6d (2026-12-31): what the MI50 costs the RTX 3060 engine, in its own numbers
+
+The question M6b left open - the 3060 gateway's latency - is answered here. Method: the
+gateway on :8080, its key read from the serve config (`~/Strata/strata-iq3_s.json`) on the rig
+and never printed or copied off it; one prompt (96 tokens), 400 tokens out, `temperature 0`,
+streamed, three runs per phase; the speed figures are the engine's own
+`timings.predicted_per_second`, so they are Measured by it, not wall-clock guesses.
+
+| phase | the 3060's decode, three runs | mean |
+|---|---|---|
+| MI50 engine up at ctx 33024 and idle | 38.5 / 43.2 / 46.8 | 42.8 |
+| MI50 engine stopped | 42.6 / 43.5 / 43.1 | 43.1 |
+| MI50 engine generating 1400 tokens at ctx 262144, overlapping | 28.9 / 33.4, then 43.2 once the MI50 finished | - |
+
+- An MI50 engine that is loaded but idle costs the 3060 engine nothing measurable: 42.8 against
+  43.1 tok/s, well inside its own run-to-run spread.
+- When both generate at the same time the 3060 engine loses about a quarter of its speed: 28.9
+  and 33.4 tok/s while the MI50 was working, back to 43.2 in the run that followed it.
+- Wall time for a 400-token answer: 8.8-14.4 s. Its process held Pss 69.4 GiB through all three
+  phases, host swap stayed at 582 MB, and dmesg showed no OOM or killed-process line for the
+  boot.
+- Two limits on the comparison: the prompt was cached (`cache_n` 91), so its prefill figures are
+  cache loading and do not compare across phases; and the phases were one prompt each, run
+  back to back, not a workload. The 3060 engine kept `--spec 4` speculative decoding on
+  throughout (draft 276-317, accepted 215-238).
+
+## M6e (2026-12-31): MI50 context raised to 262144 with the 3060 still up
+
+Started the plain way - `CTX=262144 ~/Strata-MI50/mi50-server.sh`, threads at the default 32,
+2.0 GiB vision reserve - and sent one 1400-token generation while the 3060 gateway was
+measured alongside (M6d phase 3). Engine's own line:
+
+```
+[nc-http] #1 SSE pp=46 (41.9 tok/s) tg=1400 (37.67 tok/s) hit=46.4% mtp=45.7% finish=length
+```
+
+- 256K context puts the KV cache into the VRAM pool first, so expert residency falls again:
+  6902 of 14848 experts (46.5 %), against 7685 (51.8 %) at ctx 33024 and 8207 (55.3 %) with the
+  reserve cut. The hit rate follows it: 46.4 % against 52.0 %.
+- Decode 37.67 tok/s, where the same threads and reserve at ctx 33024 ran 43.05-45.57 (M6c):
+  about 13 % for the bigger context.
+- Memory did not become the problem: host available RAM went 37-38 GiB (ctx 33024) to 35 GiB, and
+  swap stayed at 582 MB through the 38 s generation instead of growing. The source-quoted host
+  expert pools (18.7 GiB at 33024, 23.1 GiB at 262144) point the same way, but the pool is
+  swappable cache rather than a reservation, so the 2-3 GiB difference in available RAM is not a
+  clean read of it.
+- Card: peak junction 47 C, HBM 44 C, busy up to 49 % during the overlap, one 108 W sample. The
+  guard stayed armed and never approached its 95 / 89 C trigger.
+
+So on this box, with the other engine running, 256K context is a speed decision (about 13 %) and
+not a stability one.
+
+## M7 (2026-12-31): a coding agent driving this engine
+
+Pi on Windows, through an SSH tunnel, tools `read` and `edit`: one prompt "there is a bug in
+bug.py, fix it" came back in 12 s with the file really fixed. The engine's lines for the three
+requests (1217-token prompt prefilled at 171.6 tok/s from cache, then 39 and 89 tokens on cached
+prefixes, decode 45.2 / 59.1 / 53.0 tok/s, `finish=tool_calls` twice then `stop`).
+
+Tool calling, streaming tool calls, replaying a tool result back, and the system role were each
+verified against this build, and the fields that are unverified are listed with them: see
+[AGENT-API.md](AGENT-API.md), which also carries the Pi `models.json` and the tunnel command.
+The number to watch for an agent is cold prefill (42-55 tok/s measured here), not decode:
+round trips re-send a growing prompt, and 1217 tokens cold costs 22-29 s.
 

@@ -118,11 +118,17 @@ controls pressure from a shared box is the MI50's context, not its thread count.
 
 ## 5. Clients
 
-- Any OpenAI client: `http://<host>:8123/v1`, model `nemochonk-nano-95b`, no key needed.
+- Any OpenAI client **on the rig**: `http://127.0.0.1:8123/v1`, model `nemochonk-nano-95b`.
+  The launcher publishes it on loopback only (`-p 127.0.0.1:8123:8123`), and that is where it
+  should stay: the engine checks no key at all (verified by reading `nc_http_server.hpp` - there
+  is no Authorization check in it), so a LAN address on it is an open endpoint.
+- From another machine: `ssh -N -L 18123:127.0.0.1:8123 user@host`, then base URL
+  `http://127.0.0.1:18123/v1`.
 - Open WebUI (host networking): Settings → External Connections → OpenAI API →
   `http://127.0.0.1:8123/v1` → Model List → pick `nemochonk-nano-95b`.
-- From another machine: `ssh -L 8123:127.0.0.1:8123 user@host`, then base URL
-  `http://127.0.0.1:8123/v1`.
+- Coding agents (Pi verified end to end: 12 s for a read-and-edit fix): the `models.json`, the
+  tunnel and the verified/verified-not matrix of what this endpoint supports are in
+  [AGENT-API.md](AGENT-API.md).
 
 ## 6. Watch it
 

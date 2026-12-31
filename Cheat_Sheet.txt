@@ -67,3 +67,18 @@ Nemochonk Ceat-Sheet
  ```
 
  Rule of thumb: /health not answering right after sending an image = engine busy, not dead — wait ~1 minute.
+
+ From another machine (Pi, Open WebUI, any OpenAI client)
+
+ The engine is published on the rig's loopback only, and it checks no key - keep it that way and
+ tunnel instead of opening port 8123 to the LAN:
+
+ ```bash
+   ssh -N -L 18123:127.0.0.1:8123 kattnig@192.168.178.186      # keep it running on the client side
+   curl http://127.0.0.1:18123/v1/models                        # -> nemochonk-nano-95b
+ ```
+
+ Pi: put the provider block from docs/mi50-gfx906/AGENT-API.md into %USERPROFILE%\.pi\agent\models.json
+ (Linux/Mac: ~/.pi/agent/models.json), then /model -> nemochonk-nano-95b. Tool calling, streamed tool
+ calls and tool results replayed back are all verified against this build; a read-and-edit fix took 12 s.
+ Set contextWindow to whatever /health reports for max_ctx (33024 or 262144), not to the model's reputation.
