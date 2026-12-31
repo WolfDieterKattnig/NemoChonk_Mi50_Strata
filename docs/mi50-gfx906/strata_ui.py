@@ -718,8 +718,8 @@ body{margin:0;background:var(--st-bg);color:var(--st-ink);font:400 var(--st-fs-m
           <input type=file id=img accept="image/*" style="display:none">
           <button class="st-btn st-btn--icon" title="Attach an image" onclick="document.getElementById('img').click()">
             <svg class=st-icon viewBox="0 0 24 24" fill="none"><use href="/icons/sprite.svg#i-attach"/></svg></button>
-          <label class=xs for=maxtok>max tokens</label>
-          <select id=maxtok class="st-input"><option>256</option><option selected>512</option><option>1024</option><option>2048</option></select>
+          <label class=xs for=maxtok title="max tokens: a reply stops here and the engine answers finish=length; raise it for longer texts">max tokens</label>
+          <select id=maxtok class="st-input"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option>16384</option></select>
           <label class=xs for=temp>temp</label>
           <select id=temp class="st-input"><option value=0 selected>0</option><option value=0.3>0.3</option><option value=0.7>0.7</option><option value=1>1</option></select>
           <span class=spacer></span>
@@ -1060,7 +1060,7 @@ async function send(){
   $('#send').disabled=true; $('#stop').hidden=false;
   const typing=el.querySelector('.st-bubble__text'); typing.innerHTML='<span class=typing><i></i><i></i><i></i></span>';
   ABORT=new AbortController();
-  let tokensSeen=0, started=performance.now(), firstAt=null, TIM=null;
+  let tokensSeen=0, started=performance.now(), firstAt=null, TIM=null, FIN=null;
   try{
     const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ABORT.signal});
     if(!r.ok||!r.body){const t=await r.text();typing.textContent='error: '+t;finish();return}
@@ -1078,6 +1078,7 @@ async function send(){
           reply.content+=d; tokensSeen+=d.split(/\s+/).filter(Boolean).length||1;
           typing.textContent=reply.content; CHAT().scrollTop=CHAT().scrollHeight;}
         if(j.usage){tokensSeen=j.usage.completion_tokens||tokensSeen}
+        if(j.choices&&j.choices[0]&&j.choices[0].finish_reason){FIN=j.choices[0].finish_reason}
         /* The NemoChonk engine reports its own timings in the last chunk; when they
            are there, the stats line is Measured, not a count of the words that arrived. */
         if(j.timings){TIM=j.timings}
@@ -1091,6 +1092,10 @@ async function send(){
       +((TIM&&has(TIM.prompt_per_second))?' \u00b7 prompt '+tps(TIM.prompt_per_second)+' tok/s':'')
       +((TIM&&has(TIM.vram_hit_pct))?' \u00b7 VRAM hit '+num(TIM.vram_hit_pct,0)+'%':'')
       +((TIM&&has(TIM.mtp_accept_pct))?' \u00b7 MTP '+num(TIM.mtp_accept_pct,0)+'%':'');
+    /* finish_reason length means the reply ran into the max-tokens number, not that the
+       model stopped talking. Say which one it was, on the reply itself. */
+    if(FIN==='length')reply.stats+=' \u00b7 cut at max tokens \u2014 raise max tokens and ask again';
+    else if(FIN==='tool_calls')reply.stats+=' \u00b7 asked for a tool call';
   }catch(err){
     typing.textContent=reply.content||('error: '+err);
     reply.stats=ABORT.signal.aborted?'stopped':('error: '+err);
@@ -1200,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, json.dumps({"error": "bad json"}))
         payload.setdefault("model", "nemochonk-nano-95b")
         payload.setdefault("temperature", 0)
-        payload.setdefault("max_tokens", 512)
+        payload.setdefault("max_tokens", 2048)
         self._proxy_chat(payload)
 
     def _proxy_chat(self, payload):
