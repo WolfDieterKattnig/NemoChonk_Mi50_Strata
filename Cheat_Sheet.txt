@@ -14,7 +14,9 @@ Nemochonk Ceat-Sheet
  ```
 
  Optional knobs at launch: CTX=33024 ~/Strata-MI50/mi50-server.sh (context), NC_VISION=0 (no mmproj), NC_IMG_EDGE=512 (faster photos),
- NC_RESERVE=3 (vision headroom).
+ NC_RESERVE=3 (vision headroom), NC_THREADS=16 (use this when another engine is on the box - see docs/mi50-gfx906 README M6b).
+
+ After starting, check the guard is really armed: pgrep -f tempwatch   (must print a line)
 
  Ready check:
 

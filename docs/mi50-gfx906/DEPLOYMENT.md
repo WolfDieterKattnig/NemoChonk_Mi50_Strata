@@ -20,6 +20,12 @@ a watched engine at junction ≥ 95 °C / HBM ≥ 89 °C:
 
 MI50 hard limits: junction 105 °C, HBM 94 °C crit.
 
+If you use one of the `mi50-*.sh` launchers: check that the guard is actually alive before
+you trust a long run. Until commit 9da29cc71 it silently exited after its first sample
+whenever the engine ran in the container (the container's process belongs to root, and
+`kill -0` reads as "gone" from an ordinary account). `pgrep -f tempwatch` must return a
+line, and `validate/temp-server.log` must keep gaining sample lines.
+
 ## 1. Host driver and docker
 
 Ubuntu's stock `amdgpu` kernel driver is enough (no ROCm packages needed on the host).
@@ -103,6 +109,10 @@ Ready-made launchers for an Ubuntu host (paths for our box — adapt):
 `mi50-server.sh`, `mi50-chat.sh`, `mi50-stop.sh`, `mi50-dashboard.sh`, `mi50-ui.sh` and
 `mi50-ui-stop.sh` (all in this directory; they mount the repo + model dir into the
 container and attach the thermal watchdog automatically).
+
+Sharing the box with another engine (measured in README.md, M6b): start with
+`CTX=33024 NC_THREADS=16 ~/Strata-MI50/mi50-server.sh`. Both cards sit on NUMA node 0 of
+a 48-thread box, and 32 threads plus a second engine's workers oversubscribe it.
 
 ## 5. Clients
 

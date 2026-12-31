@@ -343,3 +343,49 @@ the RAM and thread notes above), and how either page costs under load.
 Units note: `mem_info_vram_used` is in bytes, the same figure rocm-smi prints (the idle
 card shows 10874880 = about 10 MiB, not GiB). `mem_info_vram_total` is bytes too.
 
+## M6b (2026-12-31): this engine and an RTX 3060 Strata instance, same box, measured
+
+First combined run. The other engine: `strata --serve --pack iq3_s` on the RTX 3060 in
+slot 04:00.0 (the MI50 is 07:00.0), 91 GiB resident before the MI50 started, gateway on
+:8080. The MI50 was started the safe way - `CTX=33024 NC_THREADS=16` - because both
+engines want the 48 threads and the memory bandwidth of NUMA node 0, which is where both
+cards sit.
+
+What the MI50 did, from its own log lines (Measured, not the page's estimate):
+
+| request | result |
+|---|---|
+| 1400 tokens generated, finish=length | 36.15 tok/s decode, expert hit 52.0 %, MTP accepted 46.6 % |
+| 845-token prompt | 137.8 tok/s prefill - inside the 128-168 tok/s range M5 measured at this ctx and thread count |
+| 52- and 81-token answers | 33.3 and 35.8 tok/s decode, hit 51.8-52.0 % |
+
+Card under a 40 s generation: busy up to 97 %, junction peak 50 C, HBM2 peak 47 C. Far
+from the guard's 95 / 89 C. Power samples reached 138 W against a `power1_cap` of 100 W;
+why a sample can read above the cap was not looked into - unconfirmed, flagged.
+
+What it cost the 3060 engine (measured around its own process, no requests sent to it):
+at the moment the MI50 engine loaded, its resident set fell 90.8 -> 79.2 GiB and its
+file-backed model pages fell 28.4 -> 19.6 GiB: the kernel took back about 9 GiB of its
+model cache for the MI50's cold experts. Swap went from 4 KiB to 182.7 MiB and then
+stayed flat through a 40 s generation. Host went from 61 to 36 GiB available. Both
+engines stayed alive; no OOM entry in dmesg. Its first requests after that will read
+those pages back off the NVMe, which was not measured (the gateway needs its key).
+
+Decode is lower than the 41.7-44.9 tok/s M5 lists for the same ctx and thread count.
+Two candidates, not separated here: the 2 GiB vision reserve costs expert residency
+(7685 experts in VRAM, 52 %, against 8207 / 58 % without it), and the co-running engine
+takes threads and bandwidth. To separate them: run with `NC_VISION=0` once, and with
+`NC_THREADS=32` once, same prompt.
+
+### A safety finding worth more than the numbers
+
+`tempwatch` - the 95 C / 89 C guard DEPLOYMENT.md tells people to trust - had never been
+armed when the engine runs in the container. It checked liveness with `kill -0`, which
+answers "not permitted" for root's process, and read that as "watched pids gone": every
+run in `validate/temp-server.log` shows one sample line followed by that exit, including
+the run that started this one. Its over-temperature `kill` was also a plain kill from an
+unprivileged account, which root's process refuses, so even a firing guard would have
+logged a kill and killed nothing. Fixed: `/proc/<pid>` decides liveness, and the kill
+falls back to sudo. Verified armed afterwards - three fresh samples 5 s apart, no exit.
+Until that fix is picked up, treat a containerised MI50 run as unguarded.
+
