@@ -1,0 +1,15 @@
+[Unit]
+Description=MI50 GPU Monitor
+After=network.target
+[Service]
+Type=simple
+DynamicUser=yes
+Environment=MONITOR_PORT=8075
+ExecStart=/usr/bin/python3 /opt/mi50-monitor/monitor.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

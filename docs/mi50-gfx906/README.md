@@ -365,6 +365,21 @@ driver marks with `*` in `pp_dpm_mclk` - 350 MHz idle, 800 MHz measured during a
 the card's table at 350 / 800 / 1000 MHz. Junction stays the headline value, because junction is
 what the guard reacts to.
 
+### Which page answers what, and which one stops the engine (2026-12-31)
+
+| port | what runs | the card | the engine | stops anything on heat? |
+|---|---|---|---|---|
+| 8075 | `gpu-monitor-web/` - the rig's own page since before this directory existed (systemd `mi50-monitor.service`) | edge / junction / HBM2 with a five-minute trend each, busy, VRAM, watts against the cap, core and HBM clock, PCIe | nothing | **no** - it colours a warning at its own chosen 85 / 95 / 85 C |
+| 8124 | `dashboard.py` (the default) or `strata_ui.py` (the desktop app's Monitor and Chat) - one at a time, same port | the same card numbers as sparklines, no per-sensor trend | tok/s, prompt speed, expert hit, MTP accept, request list, context fill, experts in VRAM, RSS | **no** |
+| - | `launchers/tempwatch` | junction 95 C, HBM 89 C | watches the engine process | **yes** - SIGTERM, with a sudo fallback for the container's root-owned process |
+
+The pages can disagree about colour while only the guard moves, so the trip points are written
+down in each place rather than assumed to be shared: the 8075 page's warning levels are its own
+code's choice and were not measured against anything; the guard's are in DEPLOYMENT section 0.
+What has **not** been tested is a real firing: the guard was seen armed, sampling every 5 s and
+logging, but nobody has heated this card to a trip to watch it kill. That stays unconfirmed until
+someone does it on purpose with a way to cool the card afterwards.
+
 ## M6b (2026-12-31): this engine and an RTX 3060 Strata instance, same box, measured
 
 First combined run. The other engine: `strata --serve --pack iq3_s` on the RTX 3060 in

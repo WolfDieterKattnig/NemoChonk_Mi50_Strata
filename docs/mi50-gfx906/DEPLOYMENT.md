@@ -134,6 +134,10 @@ controls pressure from a shared box is the MI50's context, not its thread count.
 
 - `mi50-monitor.py` — terminal dashboard (GPU busy/VRAM/temps/power, engine RSS,
   per-request tok/s, expert hit %, MTP acceptance).
+- `gpu-monitor-web/` — the card-only web page the rig has run on port 8075 since before this
+  directory existed (systemd `mi50-monitor.service`; the unit is kept at
+  `launchers/mi50-gpu-web.service`). Taken in unmodified, with the file hashes recorded next to
+  it, so the tree says what the machine runs. It warns and never stops anything.
 - `dashboard.py` — web dashboard + chat window on port 8124 (stdlib only, Python 3):
   metrics auto-refresh every 2 s; the chat is proxied server-side, so no CORS setup.
 - `strata_ui.py` — the desktop app's Monitor and Chat pages on the same port (opt-in:
