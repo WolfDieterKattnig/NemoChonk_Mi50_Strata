@@ -371,6 +371,18 @@ what the guard reacts to.
 |---|---|---|---|---|
 | 8075 | `gpu-monitor-web/` - the rig's own page since before this directory existed (systemd `mi50-monitor.service`) | edge / junction / HBM2 with a five-minute trend each, busy, VRAM, watts against the cap, core and HBM clock, PCIe | nothing | **no** - it colours a warning at its own chosen 85 / 95 / 85 C |
 | 8124 | `dashboard.py` (the default) or `strata_ui.py` (the desktop app's Monitor and Chat) - one at a time, same port | the same card numbers as sparklines, no per-sensor trend | tok/s, prompt speed, expert hit, MTP accept, request list, context fill, experts in VRAM, RSS | **no** |
+| 4011 | [Engine Switchboard](https://github.com/WolfDieterKattnig/engine-switchboard) - a separate repo, installed on this rig 2026-12-31 (systemd `engine-switchboard.service`) | nothing | starts and stops the RTX 3060 Strata unit and this MI50 launcher, and keeps the parameters of each | **no** - `launchers/tempwatch` stays the only thing that stops an engine on heat |
+
+The switchboard is the one page in that table that can stop an engine, so two of its behaviour
+rules belong here: starting one of the two RTX 3060 engines while the other answers is refused
+until the running one is stopped first, and the MI50 is treated as independent because the two
+cards measured side by side (M6b, M6c). A MI50 restart through that page drops the pages out of
+VRAM, which is why the next long answer is slower - it is not a switchboard fault. It was
+installed with `SWITCHBOARD_NO_LLAMA=1`: llama.cpp is switched off in its `engines.json`, because
+that unit loads a 27B model in Q4_K_M with `--n-gpu-layers all` and `--tensor-split 1,1` onto a
+12 GB card with a single consumer, and whether it starts at all is **not** tested here. The
+gateway (LiteLLM, port 4000) was left down on purpose; the page says *antwortet nicht* and does
+not roll a running engine back over a broken gateway.
 | - | `launchers/tempwatch` | junction 95 C, HBM 89 C | watches the engine process | **yes** - SIGTERM, with a sudo fallback for the container's root-owned process |
 
 The pages can disagree about colour while only the guard moves, so the trip points are written

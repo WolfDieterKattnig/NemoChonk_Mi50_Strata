@@ -45,6 +45,12 @@ Nemochonk Ceat-Sheet
  ist das kein Fehler: die Antwort hat genau diese Zahl erreicht; die Antwortzeile sagt das inzwischen auch.
  selector. Note: while a photo is being encoded the engine is deliberately "busy-deaf" for ~1 min — don't restart it.
 
+ 1c. Engine Switchboard (eigener Repo, auf dem Rig installiert): http://192.168.178.186:4011
+     Startet/anhält Strata auf der 3060 und diese MI50, und hält die Parameter bereit. Es ist die
+     einzige Seite, die eine Engine anhält - der Hitzeschutz bleibt trotzdem nur tempwatch.
+     Anmelden: admin + Passwort aus /etc/ai-switch/controller-password. Repo:
+     https://github.com/WolfDieterKattnig/engine-switchboard
+
  2. Terminal monitor (2 s refresh, in an SSH window):
 
  ```bash
