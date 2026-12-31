@@ -31,6 +31,13 @@ Nemochonk Ceat-Sheet
    ~/Strata-MI50/mi50-dashboard-stop.sh
  ```
 
+ 1b. Same port, the desktop app's Monitor + Chat pages (opt-in - use 1 or 1b, never both):
+
+ ```bash
+   ~/Strata-MI50/mi50-ui.sh            # → http://192.168.178.186:8124
+   ~/Strata-MI50/mi50-ui-stop.sh
+ ```
+
  Shows GPU busy %, VRAM, temps, watts, RAM, experts, per-request tok/s / expert-hit / MTP stats — plus a chat window and the context
  selector. Note: while a photo is being encoded the engine is deliberately "busy-deaf" for ~1 min — don't restart it.
 

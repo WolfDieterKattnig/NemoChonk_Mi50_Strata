@@ -100,9 +100,9 @@ Flag notes (full matrix in README.md, sections M5.3 and M5.5):
   share politely with other engines (32 of 48 threads here).
 
 Ready-made launchers for an Ubuntu host (paths for our box — adapt):
-`mi50-server.sh`, `mi50-chat.sh`, `mi50-stop.sh`, `mi50-dashboard.sh` (all in this
-directory; they mount the repo + model dir into the container and attach the thermal
-watchdog automatically).
+`mi50-server.sh`, `mi50-chat.sh`, `mi50-stop.sh`, `mi50-dashboard.sh`, `mi50-ui.sh` and
+`mi50-ui-stop.sh` (all in this directory; they mount the repo + model dir into the
+container and attach the thermal watchdog automatically).
 
 ## 5. Clients
 
@@ -118,6 +118,9 @@ watchdog automatically).
   per-request tok/s, expert hit %, MTP acceptance).
 - `dashboard.py` — web dashboard + chat window on port 8124 (stdlib only, Python 3):
   metrics auto-refresh every 2 s; the chat is proxied server-side, so no CORS setup.
+- `strata_ui.py` — the desktop app's Monitor and Chat pages on the same port (opt-in:
+  run it instead of `dashboard.py`, never beside it). Start with `mi50-ui.sh`, stop with
+  `mi50-ui-stop.sh`; what carries over and what gfx906 cannot report is in README.md, M6.
   Bind scope is your choice; it has no authentication - keep it on a trusted LAN
   (we bind it to the LAN IP, matching how the rest of the rig is exposed).
 

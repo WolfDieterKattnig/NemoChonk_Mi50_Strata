@@ -294,3 +294,52 @@ Verified on MI50: full unit suite PASS; large-photo HTTP request answered correc
 photo on gfx906 with the 768 default; raise NC_IMG_EDGE for detail-critical photos
 (and NC_RESERVE with it).
 
+## M6 (2026-12-31): the app's Monitor and Chat pages, rebuilt for the MI50
+
+`strata_ui.py` is the desktop app's own Monitor and Chat screens on this rig: the same
+cards in the same order, the same class names, the same chart geometry. It is one file
+of Python 3 standard library, because the rig has no npm, no Node host and no build
+step. `dashboard.py` stays the default path and is untouched; both take port 8124, so
+run one or the other.
+
+Carried over from the app (`app/host/src/screens/Monitor.tsx`, `Chat.tsx`,
+`styles/monitor.css`, `styles/kit/*`, `lib/monitor-chart.ts`, `components/charts.tsx`,
+`lib/format.ts`, `lib/monitor-summary.ts`): the Overview / Detailed split, the card
+order (Speed, GPU load, VRAM, CPU; Detailed adds GPU temp, Power, PCIe, Disk read), the
+100x32 sparkline (area at 12%, 1.6 px line, y = 30 - value/top x 26) and the 270-degree
+context gauge (r=50, stroke 10, dasharray 235.6 / 314.2), the readings strip, the
+request table and the plain-words sentence under it, the phase badges, and the Chat
+layout (st-msg / st-bubble / composer, image attach, Stop, copy, per-reply stats).
+The icons are the app's own sprite, trimmed to what these two pages use
+(`strata-ui-icons.svg`); they are served from the file next to the script.
+
+What gfx906 cannot answer is said out loud rather than guessed, using the app's own
+Measured / Estimated / Unavailable labels:
+- live context: `/health` reports `max_ctx` but no in-flight usage, so Context fill
+  shows the last recorded request and is labelled Estimated;
+- PCIe transfer: amdgpu gives no per-card rx/tx counters on gfx906, so the PCIe card
+  shows the negotiated link (measured here: Gen4 x16) and an empty chart;
+- fan: the MI50 is passive, so the reading is left out instead of shown as 0.
+What the MI50 adds: junction and HBM2 as two readings on one card, the MTP acceptance
+column, the power cap, GPU clock, and host temperature.
+
+Run: `~/Strata-MI50/mi50-ui.sh` (port 8124), stop with `~/Strata-MI50/mi50-ui-stop.sh`.
+Like the plain dashboard it binds 0.0.0.0, so the chat window is reachable from the LAN;
+pass `--host 127.0.0.1` when only this machine should see it.
+
+Checked (2026-12-31, with the engine offline - card and host readings only): live
+junction 32 C, HBM 36 C, 20 W of a 100 W cap, 935 MHz clock, Gen4 x16 link; the engine's
+request lines parse with docker's timestamps; the page renders in Chrome - Overview
+shows 4 cards, Detailed 8, Chat shows the composer only. `--selftest` checks the page
+block, the JavaScript with `node --check`, the routes (a link with a query string must
+still be the page) and the collectors. Chat streaming was driven against
+`strata-ui-mock-engine.py` on a machine with no card: 16 chunks arrived one by one
+through the proxy, the Monitor showed tokens and tok/s while the request was running,
+the reply rendered bold/code markup, and Stop after 0.35 s kept 39 characters with the
+stats line "stopped".
+Not checked here: a chat against the real MI50 engine (the engine was not started - see
+the RAM and thread notes above), and how either page costs under load.
+
+Units note: `mem_info_vram_used` is in bytes, the same figure rocm-smi prints (the idle
+card shows 10874880 = about 10 MiB, not GiB). `mem_info_vram_total` is bytes too.
+
