@@ -950,7 +950,7 @@ async function send(){
   $('#send').disabled=true; $('#stop').hidden=false;
   const typing=el.querySelector('.st-bubble__text'); typing.innerHTML='<span class=typing><i></i><i></i><i></i></span>';
   ABORT=new AbortController();
-  let tokensSeen=0, started=performance.now(), firstAt=null;
+  let tokensSeen=0, started=performance.now(), firstAt=null, TIM=null;
   try{
     const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ABORT.signal});
     if(!r.ok||!r.body){const t=await r.text();typing.textContent='error: '+t;finish();return}
@@ -968,11 +968,19 @@ async function send(){
           reply.content+=d; tokensSeen+=d.split(/\s+/).filter(Boolean).length||1;
           typing.textContent=reply.content; CHAT().scrollTop=CHAT().scrollHeight;}
         if(j.usage){tokensSeen=j.usage.completion_tokens||tokensSeen}
+        /* The NemoChonk engine reports its own timings in the last chunk; when they
+           are there, the stats line is Measured, not a count of the words that arrived. */
+        if(j.timings){TIM=j.timings}
       }
     }
     if(!reply.content&&!typing.textContent)typing.textContent='(empty reply)';
     const secs=(performance.now()-started)/1000, gen=firstAt!==null?(performance.now()-firstAt)/1000:secs;
-    reply.stats=tokens(tokensSeen)+' tok \u00b7 '+tps(tokensSeen/Math.max(gen,.001))+' tok/s \u00b7 '+secs.toFixed(1)+' s total';
+    const speed=(TIM&&has(TIM.predicted_per_second))?TIM.predicted_per_second:tokensSeen/Math.max(gen,.001);
+    reply.stats=tokens(tokensSeen)+' tok \u00b7 '+tps(speed)+' tok/s'+((TIM&&has(TIM.predicted_per_second))?'':' (approx)')
+      +' \u00b7 '+secs.toFixed(1)+' s total'
+      +((TIM&&has(TIM.prompt_per_second))?' \u00b7 prompt '+tps(TIM.prompt_per_second)+' tok/s':'')
+      +((TIM&&has(TIM.vram_hit_pct))?' \u00b7 VRAM hit '+num(TIM.vram_hit_pct,0)+'%':'')
+      +((TIM&&has(TIM.mtp_accept_pct))?' \u00b7 MTP '+num(TIM.mtp_accept_pct,0)+'%':'');
   }catch(err){
     typing.textContent=reply.content||('error: '+err);
     reply.stats=ABORT.signal.aborted?'stopped':('error: '+err);
