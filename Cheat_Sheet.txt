@@ -1,0 +1,60 @@
+Nemochonk Ceat-Sheet
+
+ Simple procedure on ubuntuai: start/stop/chat for the launcher, dashboard, monitor, tempwatch, log viewing. Short, practical guide.
+
+ Here's your daily cheat-sheet on the Ubuntu rig (ssh kattnig@192.168.178.186):
+
+ Start / stop the engine
+
+ ```bash
+   ~/Strata-MI50/mi50-server.sh        # starts the container (ctx 262144, vision, MTP)
+                                       # ~90s until ready; auto-attaches the thermal watchdog
+   ~/Strata-MI50/mi50-stop.sh          # stops everything cleanly
+   ~/Strata-MI50/mi50-chat.sh "question" [max_tokens]   # one-shot CLI (starts its own instance)
+ ```
+
+ Optional knobs at launch: CTX=33024 ~/Strata-MI50/mi50-server.sh (context), NC_VISION=0 (no mmproj), NC_IMG_EDGE=512 (faster photos),
+ NC_RESERVE=3 (vision headroom).
+
+ Ready check:
+
+ ```bash
+   curl http://127.0.0.1:8123/health
+ ```
+
+ Monitor (three ways)
+
+ 1. Web dashboard (recommended — starts/stops with the launcher):
+
+ ```bash
+   ~/Strata-MI50/mi50-dashboard.sh     # → http://192.168.178.186:8124  (browser)
+   ~/Strata-MI50/mi50-dashboard-stop.sh
+ ```
+
+ Shows GPU busy %, VRAM, temps, watts, RAM, experts, per-request tok/s / expert-hit / MTP stats — plus a chat window and the context
+ selector. Note: while a photo is being encoded the engine is deliberately "busy-deaf" for ~1 min — don't restart it.
+
+ 2. Terminal monitor (2 s refresh, in an SSH window):
+
+ ```bash
+   ~/Strata-MI50/mi50-monitor.py
+ ```
+
+ 3. Engine logs directly:
+
+ ```bash
+   sudo docker logs --tail 50 -f nc-mi50     # live engine log (requests, vision, warnings)
+   tail -f ~/Strata-MI50/validate/temp-server.log   # thermal watchdog (kills at 95/89 °C)
+   cat ~/Strata-MI50/last-crash.log          # only exists if a real crash ever happened
+ ```
+
+ The 30-second health check when something feels off
+
+ ```bash
+   curl -s http://127.0.0.1:8123/health          # JSON: ctx, experts, requests served
+   sudo docker ps --filter name=nc-mi50          # container up?
+   cat /sys/bus/pci/devices/0000:07:00.0/gpu_busy_percent   # GPU doing work?
+   cat /sys/bus/pci/devices/0000:07:00.0/mem_info_vram_used # VRAM (~31-32 GiB = normal)
+ ```
+
+ Rule of thumb: /health not answering right after sending an image = engine busy, not dead — wait ~1 minute.
