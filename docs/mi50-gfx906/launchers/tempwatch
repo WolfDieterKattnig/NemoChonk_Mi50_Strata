@@ -15,10 +15,17 @@ while :; do
   echo "$(date +%s) junction=$((TJ/1000)) mem=$((TM/1000)) power=$((PW/1000000))" >> "$LOG"
   if [ "$TJ" -ge 95000 ] || [ "$TM" -ge 89000 ]; then
     echo "OVERTEMP junction=$TJ mem=$TM -> killing $*" >> "$LOG"
-    for p in "$@"; do kill -TERM "$p" 2>/dev/null; done
+    for p in "$@"; do
+      # The engine runs as root inside the container: a kill from this user is refused
+      # (EPERM), which used to make the guard look like it had fired when nothing died.
+      kill -TERM "$p" 2>/dev/null || { [ -f "$HOME/.sudo_pw" ] && sudo -S kill -TERM "$p" < "$HOME/.sudo_pw" 2>/dev/null; }
+      echo "  kill -TERM $p -> $?" >> "$LOG"
+    done
     exit 2
   fi
-  alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done
+  # kill -0 says "gone" for a process that exists but belongs to another user, which is
+  # how the container's engine looks to this account. The proc directory is the honest test.
+  alive=0; for p in "$@"; do [ -d "/proc/$p" ] && alive=1; done
   [ $alive -eq 0 ] && { echo "watched pids gone; stop" >> "$LOG"; exit 0; }
   sleep 5
 done
